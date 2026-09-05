@@ -11,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.google.firebase.FirebaseApp
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import imanolpc.kardia.core.ads.AdMobManager
 import imanolpc.kardia.ui.navigation.MainAppNavigation
 import imanolpc.kardia.ui.theme.KardiaTheme
 
@@ -20,6 +21,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         FirebaseApp.initializeApp(applicationContext)
         PDFBoxResourceLoader.init(applicationContext)
+        AdMobManager.initialize(applicationContext)
         setContent {
             KardiaTheme {
                 Surface(

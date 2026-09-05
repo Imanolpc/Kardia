@@ -30,6 +30,7 @@ import imanolpc.kardia.ui.settings.ModelSettingsDialog
 
 import androidx.compose.foundation.shape.CircleShape
 import imanolpc.kardia.core.auth.UserSession
+import imanolpc.kardia.ui.ads.BannerAdView
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -638,31 +639,12 @@ fun GeneratingLayout(state: GeneratorState.Generating) {
             }
         }
 
-        // Placeholder para Publicidad / Banner
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Patrocinador",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "[ Anuncio Publicitario ]",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
+        // Publicidad AdMob exclusiva durante la ejecución del análisis de la IA
+        BannerAdView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        )
     }
 }
 

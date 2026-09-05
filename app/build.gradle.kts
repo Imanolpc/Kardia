@@ -40,6 +40,15 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Configuración dinámica de AdMob para producción / depuración
+        val admobAppId = (project.findProperty("ADMOB_RELEASE_APP_ID") as? String)
+            ?: "ca-app-pub-3940256099942544~3347511713"
+        val admobBannerId = (project.findProperty("ADMOB_RELEASE_BANNER_ID") as? String)
+            ?: "ca-app-pub-3940256099942544/6300978111"
+
+        manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
+        buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
     }
 
     buildTypes {
@@ -65,6 +74,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -117,6 +127,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // Google Mobile Ads (AdMob)
+    implementation("com.google.android.gms:play-services-ads:23.6.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

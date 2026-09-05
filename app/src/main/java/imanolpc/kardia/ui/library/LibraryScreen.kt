@@ -25,10 +25,15 @@ import imanolpc.kardia.core.database.DeckWithCardCount
 
 import androidx.compose.ui.graphics.Brush
 
+import androidx.compose.foundation.shape.CircleShape
+import imanolpc.kardia.core.auth.UserSession
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
+    userSession: UserSession? = null,
+    onOpenProfile: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDeckDetails: (Long) -> Unit,
     onStartStudy: (Long) -> Unit,
@@ -77,12 +82,36 @@ fun LibraryScreen(
                 )
             }
 
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Configuración de modelos",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (userSession != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { onOpenProfile() }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = userSession.initials,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Configuración de modelos",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
 

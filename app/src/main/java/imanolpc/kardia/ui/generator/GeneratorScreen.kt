@@ -28,10 +28,15 @@ import imanolpc.kardia.core.ai.AIModelInfo
 import imanolpc.kardia.ui.draft.FlashcardDraftEditorScreen
 import imanolpc.kardia.ui.settings.ModelSettingsDialog
 
+import androidx.compose.foundation.shape.CircleShape
+import imanolpc.kardia.core.auth.UserSession
+
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun GeneratorScreen(
     viewModel: GeneratorViewModel,
+    userSession: UserSession? = null,
+    onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -62,6 +67,8 @@ fun GeneratorScreen(
                     ModelDownloadLayout(
                         state = state,
                         selectedModel = selectedModel,
+                        userSession = userSession,
+                        onOpenProfile = onOpenProfile,
                         onDownloadClick = { model -> viewModel.downloadModel(model) },
                         onOpenSettings = { viewModel.openSettings() }
                     )
@@ -70,6 +77,8 @@ fun GeneratorScreen(
                     IdleGeneratorLayout(
                         state = state,
                         activeModel = selectedModel,
+                        userSession = userSession,
+                        onOpenProfile = onOpenProfile,
                         onOpenSettings = { viewModel.openSettings() },
                         onGenerateClick = { notes, deckName ->
                             viewModel.generateFlashcards(notes, deckName)
@@ -141,6 +150,8 @@ fun GeneratorScreen(
 fun ModelDownloadLayout(
     state: GeneratorState.ModelNotDownloaded,
     selectedModel: AIModelInfo?,
+    userSession: UserSession? = null,
+    onOpenProfile: () -> Unit = {},
     onDownloadClick: (AIModelInfo) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -156,8 +167,31 @@ fun ModelDownloadLayout(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (userSession != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { onOpenProfile() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = userSession.initials,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     imageVector = Icons.Default.Settings,
@@ -292,6 +326,8 @@ fun ModelDownloadLayout(
 fun IdleGeneratorLayout(
     state: GeneratorState.Idle,
     activeModel: AIModelInfo?,
+    userSession: UserSession? = null,
+    onOpenProfile: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onGenerateClick: (String, String) -> Unit,
     onDocumentSelected: (Uri, (String) -> Unit) -> Unit
@@ -332,12 +368,36 @@ fun IdleGeneratorLayout(
                     )
                 }
 
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Configuración de modelos",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (userSession != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { onOpenProfile() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = userSession.initials,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Configuración de modelos",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 

@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import imanolpc.kardia.core.database.FlashcardEntity
+import imanolpc.kardia.ui.auth.AuthScreen
+import imanolpc.kardia.ui.auth.AuthViewModel
+import imanolpc.kardia.ui.auth.UserProfileDialog
 import imanolpc.kardia.ui.generator.GeneratorScreen
 import imanolpc.kardia.ui.generator.GeneratorViewModel
 import imanolpc.kardia.ui.library.LibraryScreen
@@ -38,10 +41,24 @@ sealed interface NavDestination {
 
 @Composable
 fun MainAppNavigation(
+    authViewModel: AuthViewModel = viewModel(),
     generatorViewModel: GeneratorViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
+    val currentUser by authViewModel.currentUser.collectAsState()
+    var showProfileDialog by remember { mutableStateOf(false) }
+
+    // Si el usuario no ha iniciado sesión, se bloquea el acceso y se muestra la pantalla de autenticación
+    if (currentUser == null) {
+        AuthScreen(
+            viewModel = authViewModel,
+            modifier = modifier
+        )
+        return
+    }
+
+    // Usuario autenticado (funciona tanto online como offline)
     var currentTab by remember { mutableStateOf(MainTab.GENERATOR) }
     var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.Main) }
     val scope = rememberCoroutineScope()
@@ -100,11 +117,17 @@ fun MainAppNavigation(
                     ) {
                         when (currentTab) {
                             MainTab.GENERATOR -> {
-                                GeneratorScreen(viewModel = generatorViewModel)
+                                GeneratorScreen(
+                                    viewModel = generatorViewModel,
+                                    userSession = currentUser,
+                                    onOpenProfile = { showProfileDialog = true }
+                                )
                             }
                             MainTab.LIBRARY -> {
                                 LibraryScreen(
                                     viewModel = libraryViewModel,
+                                    userSession = currentUser,
+                                    onOpenProfile = { showProfileDialog = true },
                                     onOpenSettings = { generatorViewModel.openSettings() },
                                     onOpenDeckDetails = { deckId ->
                                         libraryViewModel.selectDeck(deckId)
@@ -167,6 +190,18 @@ fun MainAppNavigation(
                     }
                 )
             }
+        }
+
+        // Diálogo global de perfil de usuario
+        if (showProfileDialog && currentUser != null) {
+            UserProfileDialog(
+                user = currentUser!!,
+                onSignOut = {
+                    showProfileDialog = false
+                    authViewModel.signOut()
+                },
+                onDismissRequest = { showProfileDialog = false }
+            )
         }
 
         // Diálogo global de configuración de modelos

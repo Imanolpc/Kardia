@@ -21,10 +21,11 @@ local.properties
 
 # Heap dumps and Screenshots
 *.hprof
-screenshot.png
+*.png
+*.jpg
 
-# Signing secrets
+# Signing secrets & Google Cloud Service Accounts
 *.jks
 *.keystore
 keystore.properties
-
+*service-account*.json

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "85691672291",
+    "project_id": "kardia-1f341",
+    "storage_bucket": "kardia-1f341.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:85691672291:android:ddc2a1d0ad3808cede87d6",
+        "android_client_info": {
+          "package_name": "imanolpc.kardia"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3trWClSZ2O8O4N9SB062cnxYr-s539vQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

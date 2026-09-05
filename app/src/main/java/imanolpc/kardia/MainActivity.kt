@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.google.firebase.FirebaseApp
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import imanolpc.kardia.ui.navigation.MainAppNavigation
 import imanolpc.kardia.ui.theme.KardiaTheme
@@ -17,6 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        FirebaseApp.initializeApp(applicationContext)
         PDFBoxResourceLoader.init(applicationContext)
         setContent {
             KardiaTheme {

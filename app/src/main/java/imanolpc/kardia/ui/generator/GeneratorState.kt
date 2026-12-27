@@ -36,6 +36,7 @@ sealed interface GeneratorState {
         val progress: Float = 0f,
         val subtaskDescription: String = "Iniciando motor de IA local...",
         val partialText: String = "",
+        val cardsGeneratedCount: Int = 0,
         val warningMessage: String? = null
     ) : GeneratorState
 
@@ -46,6 +47,7 @@ sealed interface GeneratorState {
     data class Drafting(
         val deckName: String,
         val drafts: List<DraftCard>,
+        val regeneratingCardId: String? = null,
         val warningMessage: String? = null
     ) : GeneratorState
 

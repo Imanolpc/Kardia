@@ -1,5 +1,6 @@
 package imanolpc.kardia.ui.navigation
 
+import android.net.Uri
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -44,6 +45,9 @@ fun MainAppNavigation(
     authViewModel: AuthViewModel = viewModel(),
     generatorViewModel: GeneratorViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
+    sharedText: String? = null,
+    sharedUri: Uri? = null,
+    onSharedContentConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentUser by authViewModel.currentUser.collectAsState()
@@ -88,7 +92,21 @@ fun MainAppNavigation(
     val downloadingModelId by generatorViewModel.downloadingModelId.collectAsState()
     val downloadProgress by generatorViewModel.downloadProgress.collectAsState()
     val downloadMessage by generatorViewModel.downloadMessage.collectAsState()
+    val cacheSizeBytes by generatorViewModel.cacheSizeBytes.collectAsState()
     val isSettingsOpen by generatorViewModel.isSettingsOpen.collectAsState()
+
+    LaunchedEffect(sharedText, sharedUri) {
+        if (sharedText != null || sharedUri != null) {
+            currentTab = MainTab.GENERATOR
+            currentDestination = NavDestination.Main
+            if (sharedText != null) {
+                generatorViewModel.handleSharedText(sharedText)
+            } else if (sharedUri != null) {
+                generatorViewModel.extractTextFromDocument(sharedUri) {}
+            }
+            onSharedContentConsumed()
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -250,6 +268,9 @@ fun MainAppNavigation(
                 downloadingModelId = downloadingModelId,
                 downloadProgress = downloadProgress,
                 downloadMessage = downloadMessage,
+                deviceTotalRamMb = generatorViewModel.deviceTotalRamMb,
+                cacheSizeBytes = cacheSizeBytes,
+                onClearCache = { generatorViewModel.clearGpuCache() },
                 isModelDownloaded = { model -> generatorViewModel.llmManager.isModelDownloaded(model) },
                 onSelectModel = { model -> generatorViewModel.selectModel(model) },
                 onDownloadModel = { model -> generatorViewModel.downloadModel(model) },

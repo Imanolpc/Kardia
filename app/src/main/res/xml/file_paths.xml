@@ -3,4 +3,7 @@
     <files-path
         name="exports"
         path="exports/" />
+    <cache-path
+        name="ocr_photos"
+        path="ocr_photos/" />
 </paths>

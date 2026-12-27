@@ -1,5 +1,6 @@
 package imanolpc.kardia.core.ai
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.StatFs
@@ -39,7 +40,18 @@ class LocalLLMManager(private val context: Context) {
 
     companion object {
         private const val TAG = "KardiaAI"
-        private const val MAX_NUM_TOKENS = 2048
+
+        /**
+         * Ajusta el presupuesto total de KV cache (entrada + salida) según el tamaño/RAM del modelo
+         * para contener el pico de memoria y evitar muertes por LMK.
+         */
+        fun resolveMaxNumTokens(model: AIModelInfo): Int {
+            return when {
+                model.recommendedRamMb >= 6144 -> 2048
+                model.recommendedRamMb >= 4096 -> 1536
+                else -> 1280
+            }
+        }
     }
 
     @Volatile
@@ -86,14 +98,75 @@ class LocalLLMManager(private val context: Context) {
     }
 
     /**
-     * Elimina un archivo de modelo para liberar almacenamiento.
+     * Elimina un archivo de modelo y su caché compilada asociada para liberar almacenamiento.
      */
     fun deleteModel(model: AIModelInfo): Boolean {
         close()
+        clearModelCache(model.filename)
         val file = getModelFile(model.filename)
         return if (file.exists()) {
             file.delete()
         } else false
+    }
+
+    /**
+     * Devuelve el tamaño total ocupado por la caché de compilación GPU/CPU (ML Drift / XNNPACK).
+     */
+    fun getCacheSizeBytes(): Long {
+        if (!cacheDirectory.exists() || !cacheDirectory.isDirectory) return 0L
+        return cacheDirectory.listFiles()
+            ?.filter { it.isFile }
+            ?.sumOf { it.length() }
+            ?: 0L
+    }
+
+    /**
+     * Borra los archivos de caché asociados a un modelo concreto.
+     */
+    fun clearModelCache(filename: String): Long {
+        if (!cacheDirectory.exists() || !cacheDirectory.isDirectory) return 0L
+        var freedBytes = 0L
+        cacheDirectory.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(filename)) {
+                val len = file.length()
+                if (file.delete()) {
+                    freedBytes += len
+                }
+            }
+        }
+        return freedBytes
+    }
+
+    /**
+     * Limpia toda la caché compilada en litertlm_cache (se regenerará bajo demanda).
+     */
+    fun clearAllCache(): Long {
+        close()
+        if (!cacheDirectory.exists() || !cacheDirectory.isDirectory) return 0L
+        var freedBytes = 0L
+        cacheDirectory.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                val len = file.length()
+                if (file.delete()) {
+                    freedBytes += len
+                }
+            }
+        }
+        return freedBytes
+    }
+
+    /**
+     * Devuelve la RAM total física del dispositivo en MB.
+     */
+    fun getDeviceTotalRamMb(): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            (memInfo.totalMem / (1024L * 1024L)).toInt()
+        } catch (_: Exception) {
+            0
+        }
     }
 
     /**
@@ -360,11 +433,14 @@ class LocalLLMManager(private val context: Context) {
             Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
             if (!cacheDirectory.exists()) cacheDirectory.mkdirs()
 
+            val maxNumTokens = resolveMaxNumTokens(model)
+            Log.i(TAG, "Inicializando ${model.id} con maxNumTokens=$maxNumTokens (KV cache acotada)")
+
             val engine = try {
                 val gpuConfig = EngineConfig(
                     modelPath = file.absolutePath,
                     backend = Backend.GPU(),
-                    maxNumTokens = MAX_NUM_TOKENS,
+                    maxNumTokens = maxNumTokens,
                     cacheDir = cacheDirectory.absolutePath
                 )
                 Engine(gpuConfig).apply { initialize() }
@@ -373,7 +449,7 @@ class LocalLLMManager(private val context: Context) {
                 val cpuConfig = EngineConfig(
                     modelPath = file.absolutePath,
                     backend = Backend.CPU(),
-                    maxNumTokens = MAX_NUM_TOKENS,
+                    maxNumTokens = maxNumTokens,
                     cacheDir = cacheDirectory.absolutePath
                 )
                 Engine(cpuConfig).apply { initialize() }
@@ -392,7 +468,8 @@ class LocalLLMManager(private val context: Context) {
      */
     fun generateFlashcardsStream(
         systemInstruction: String,
-        userPrompt: String
+        userPrompt: String,
+        maxOutputTokens: Int = 240
     ): Flow<InferenceStatus> = flow {
         val engine = activeEngine
         if (engine == null || !engine.isInitialized()) {
@@ -407,7 +484,7 @@ class LocalLLMManager(private val context: Context) {
             samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2),
             extraContext = mapOf("enable_thinking" to false),
             thinkingConfig = ThinkingConfig(enableThinking = false),
-            maxOutputToken = 240
+            maxOutputToken = maxOutputTokens
         )
 
         val conversation = engine.createConversation(conversationConfig)

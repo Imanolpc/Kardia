@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,7 +26,9 @@ fun FlashcardDraftEditorScreen(
     deckName: String,
     drafts: List<DraftCard>,
     warningMessage: String? = null,
+    regeneratingCardId: String? = null,
     isAnkiDroidAvailable: Boolean,
+    onRegenerateCard: ((List<DraftCard>, DraftCard) -> Unit)? = null,
     onSaveToKardia: (List<DraftCard>) -> Unit,
     onSaveToCollection: (List<DraftCard>) -> Unit,
     onImportToAnkiDroid: (List<DraftCard>) -> Unit,
@@ -33,6 +36,10 @@ fun FlashcardDraftEditorScreen(
 ) {
     var editableDrafts by remember { mutableStateOf(drafts) }
     var activeInfoCardIndex by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(drafts) {
+        editableDrafts = drafts
+    }
 
     activeInfoCardIndex?.let { index ->
         val card = editableDrafts.getOrNull(index)
@@ -154,6 +161,29 @@ fun FlashcardDraftEditorScreen(
                                                 tint = MaterialTheme.colorScheme.secondary,
                                                 modifier = Modifier.size(16.dp)
                                             )
+                                        }
+                                        if (onRegenerateCard != null) {
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            val isRegenerating = regeneratingCardId == card.id
+                                            IconButton(
+                                                onClick = { onRegenerateCard(editableDrafts, card) },
+                                                enabled = regeneratingCardId == null,
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                if (isRegenerating) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(14.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Refresh,
+                                                        contentDescription = "Regenerar tarjeta",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

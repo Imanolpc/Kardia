@@ -111,4 +111,55 @@ class FlashcardGenerationEngineTest {
         assertEquals(technical, FlashcardGenerationEngine.cleanAnswer("La respuesta es: $technical."))
         assertEquals("Sistema Internacional", FlashcardGenerationEngine.cleanAnswer("Sistema Internacional.---"))
     }
+
+    @Test
+    fun splitIntoChunks_propagatesSectionHeadingsAndSupportsMoreThanEightChunks() {
+        val sections = (1..10).joinToString("\n\n") { idx ->
+            "# Tema $idx: Biología\n\nPárrafo número $idx con información relevante de biología celular y metabolismo energético."
+        }
+        val result = FlashcardGenerationEngine.splitIntoChunks(sections)
+        assertEquals(10, result.chunks.size)
+        assertFalse(result.wasTruncated)
+        assertTrue(result.chunks.first().startsWith("[Tema: Tema 1: Biología]"))
+        assertTrue(result.chunks.last().startsWith("[Tema: Tema 10: Biología]"))
+    }
+
+    @Test
+    fun buildPrompts_respectsDensityAndRegenerateExclusion() {
+        val detailedSys = FlashcardGenerationEngine.buildSystemInstruction(
+            FlashcardGenerationEngine.GenerationDensity.DETAILED
+        )
+        assertTrue(detailedSys.contains("2 a 4"))
+        assertTrue(detailedSys.contains("100% autónoma"))
+
+        val regenUser = FlashcardGenerationEngine.buildRegenerateUserPrompt(
+            sourceParagraph = "La mitocondria genera ATP.",
+            previousQuestion = "¿Qué genera la mitocondria?"
+        )
+        assertTrue(regenUser.contains("¿Qué genera la mitocondria?"))
+        assertTrue(regenUser.contains("NUEVA"))
+    }
+
+    @Test
+    fun deduplicateCards_removesDuplicatesAcrossChunksIgnoringPunctuationAndCase() {
+        val cards = listOf(
+            imanolpc.kardia.core.anki.DraftCard("1", "¿Qué es el ATP?", "Moneda energética", "src1"),
+            imanolpc.kardia.core.anki.DraftCard("2", "que es el atp", "Energía celular", "src2"),
+            imanolpc.kardia.core.anki.DraftCard("3", "¿Dónde ocurre la glucólisis?", "Citoplasma", "src2")
+        )
+        val unique = FlashcardGenerationEngine.deduplicateCards(cards)
+        assertEquals(2, unique.size)
+        assertEquals("1", unique[0].id)
+        assertEquals("3", unique[1].id)
+    }
+
+    @Test
+    fun recommendedMaxChunkChars_scalesWithModelRam() {
+        val small = AIModelInfo("s", "S", "", "s.litertlm", "https://x/s.litertlm", 1, recommendedRamMb = 3072)
+        val mid = AIModelInfo("m", "M", "", "m.litertlm", "https://x/m.litertlm", 1, recommendedRamMb = 4096)
+        val large = AIModelInfo("l", "L", "", "l.litertlm", "https://x/l.litertlm", 1, recommendedRamMb = 6144)
+
+        assertTrue(FlashcardGenerationEngine.recommendedMaxChunkChars(small) < FlashcardGenerationEngine.recommendedMaxChunkChars(mid))
+        assertTrue(FlashcardGenerationEngine.recommendedMaxChunkChars(mid) < FlashcardGenerationEngine.recommendedMaxChunkChars(large))
+    }
 }

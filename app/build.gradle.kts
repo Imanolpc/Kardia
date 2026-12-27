@@ -132,6 +132,9 @@ dependencies {
     // PDF extraction library (Apache 2.0 offline)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
+    // ML Kit Text Recognition (offline bundled Latin OCR)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
     // Firebase Auth (BOM)
     implementation(platform("com.google.firebase:firebase-bom:33.9.0"))
     implementation("com.google.firebase:firebase-auth")

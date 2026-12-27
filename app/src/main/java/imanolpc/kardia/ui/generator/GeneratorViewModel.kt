@@ -61,6 +61,19 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
+    // Controles de generación (Prompt Engineering)
+    private val _generationDensity = MutableStateFlow(FlashcardGenerationEngine.GenerationDensity.CONCISE)
+    val generationDensity: StateFlow<FlashcardGenerationEngine.GenerationDensity> = _generationDensity.asStateFlow()
+
+    private val _includeCloze = MutableStateFlow(false)
+    val includeCloze: StateFlow<Boolean> = _includeCloze.asStateFlow()
+
+    // Gestión de caché GPU y RAM del dispositivo
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
+
+    val deviceTotalRamMb: Int = llmManager.getDeviceTotalRamMb()
+
     private var generationJob: Job? = null
 
     init {
@@ -77,6 +90,42 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onDeckNameChanged(name: String) {
         _deckName.value = name
+    }
+
+    fun setGenerationDensity(density: FlashcardGenerationEngine.GenerationDensity) {
+        _generationDensity.value = density
+    }
+
+    fun setIncludeCloze(enabled: Boolean) {
+        _includeCloze.value = enabled
+    }
+
+    fun handleSharedText(text: String) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        val updated = if (_notesInput.value.isBlank()) {
+            cleaned
+        } else {
+            "${_notesInput.value.trimEnd()}\n\n$cleaned"
+        }
+        _notesInput.value = updated
+        val state = _uiState.value
+        if (state is GeneratorState.Idle) {
+            _uiState.value = state.copy(notesInput = updated, errorMessage = null)
+        }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _cacheSizeBytes.value = llmManager.getCacheSizeBytes()
+        }
+    }
+
+    fun clearGpuCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            llmManager.clearAllCache()
+            _cacheSizeBytes.value = llmManager.getCacheSizeBytes()
+        }
     }
 
     fun showErrorMessage(message: String) {
@@ -127,6 +176,7 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     fun openSettings() {
         _isSettingsOpen.value = true
         loadCatalogAndCheckModel()
+        refreshCacheSize()
     }
 
     fun closeSettings() {
@@ -241,8 +291,9 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
      * Elimina un modelo del almacenamiento local.
      */
     fun deleteModel(model: AIModelInfo) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             llmManager.deleteModel(model)
+            _cacheSizeBytes.value = llmManager.getCacheSizeBytes()
             loadCatalogAndCheckModel()
         }
     }
@@ -329,8 +380,12 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
-                // 2. Segmentar apuntes sin desbordar el contexto
-                val chunkResult = FlashcardGenerationEngine.splitIntoChunks(notes)
+                // 2. Segmentar apuntes propagando títulos y adaptando tamaño al modelo
+                val maxChunkChars = FlashcardGenerationEngine.recommendedMaxChunkChars(model)
+                val chunkResult = FlashcardGenerationEngine.splitIntoChunks(
+                    text = notes,
+                    maxChunkChars = maxChunkChars
+                )
                 val chunks = chunkResult.chunks
                 val totalChunks = chunks.size
 
@@ -343,23 +398,44 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     "Nota: el texto superaba el límite por sesión y se procesaron los primeros $totalChunks de ${chunkResult.totalOriginalChunks} fragmentos."
                 } else null
 
-                val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction()
+                val density = _generationDensity.value
+                val allowCloze = _includeCloze.value
+                val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction(density)
 
                 for ((chunkIndex, chunk) in chunks.withIndex()) {
                     val progressVal = 0.15f + (chunkIndex.toFloat() / totalChunks) * 0.75f
                     _uiState.value = GeneratorState.Generating(
                         progress = progressVal,
                         subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks...",
+                        partialText = "",
+                        cardsGeneratedCount = allDrafts.size,
                         warningMessage = truncationNotice
                     )
 
-                    val userPrompt = FlashcardGenerationEngine.buildUserPrompt(chunk)
+                    val userPrompt = FlashcardGenerationEngine.buildUserPrompt(chunk, density)
                     val responseBuilder = StringBuilder()
+                    var lastEmitMs = 0L
 
-                    llmManager.generateFlashcardsStream(systemInstruction, userPrompt).collect { status ->
+                    llmManager.generateFlashcardsStream(
+                        systemInstruction = systemInstruction,
+                        userPrompt = userPrompt,
+                        maxOutputTokens = density.maxOutputTokens
+                    ).collect { status ->
                         when (status) {
                             is LocalLLMManager.InferenceStatus.Token -> {
                                 responseBuilder.append(status.text)
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitMs >= 120L) {
+                                    lastEmitMs = now
+                                    val preview = FlashcardGenerationEngine.stripThinkingBlocks(responseBuilder.toString())
+                                    _uiState.value = GeneratorState.Generating(
+                                        progress = progressVal,
+                                        subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks...",
+                                        partialText = preview,
+                                        cardsGeneratedCount = allDrafts.size,
+                                        warningMessage = truncationNotice
+                                    )
+                                }
                             }
                             is LocalLLMManager.InferenceStatus.Completed -> {
                                 Log.d("KardiaAI", "Sección ${chunkIndex + 1}/$totalChunks completada:\n$responseBuilder")
@@ -376,12 +452,21 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     val cards = FlashcardGenerationEngine.parseFlashcardsForChunk(
                         rawOutput = responseBuilder.toString(),
                         sourceParagraph = chunk,
-                        allowClozeComplement = true
+                        allowClozeComplement = allowCloze
                     )
                     allDrafts.addAll(cards)
+                    _uiState.value = GeneratorState.Generating(
+                        progress = 0.15f + ((chunkIndex + 1).toFloat() / totalChunks) * 0.75f,
+                        subtaskDescription = "Sección ${chunkIndex + 1} de $totalChunks completada",
+                        partialText = FlashcardGenerationEngine.stripThinkingBlocks(responseBuilder.toString()),
+                        cardsGeneratedCount = allDrafts.size,
+                        warningMessage = truncationNotice
+                    )
                 }
 
-                if (allDrafts.isEmpty()) {
+                val uniqueDrafts = FlashcardGenerationEngine.deduplicateCards(allDrafts)
+
+                if (uniqueDrafts.isEmpty()) {
                     val errorDetail = if (chunkErrors.isNotEmpty()) {
                         "No se pudieron generar tarjetas (${chunkErrors.first()})."
                     } else {
@@ -399,7 +484,7 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     _uiState.value = GeneratorState.Drafting(
                         deckName = deckName,
-                        drafts = allDrafts,
+                        drafts = uniqueDrafts,
                         warningMessage = warning
                     )
                 }
@@ -410,6 +495,101 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
             } finally {
                 // 3. LIBERACIÓN INMEDIATA DE MEMORIA RAM
                 llmManager.close()
+                _cacheSizeBytes.value = llmManager.getCacheSizeBytes()
+            }
+        }
+    }
+
+    /**
+     * Regenera una única tarjeta alternativa usando su párrafo origen sin afectar al resto del borrador.
+     */
+    fun regenerateSingleCard(
+        deckName: String,
+        currentDrafts: List<DraftCard>,
+        targetCard: DraftCard
+    ) {
+        if (targetCard.sourceText.isBlank()) return
+        val model = _selectedModel.value
+        if (model == null || !llmManager.isModelDownloaded(model)) return
+
+        val currentState = _uiState.value
+        val existingWarning = (currentState as? GeneratorState.Drafting)?.warningMessage
+        _uiState.value = GeneratorState.Drafting(
+            deckName = deckName,
+            drafts = currentDrafts,
+            regeneratingCardId = targetCard.id,
+            warningMessage = existingWarning
+        )
+
+        generationJob?.cancel()
+        generationJob = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val initResult = llmManager.initializeModel(model)
+                if (initResult.isFailure) {
+                    _uiState.value = GeneratorState.Drafting(
+                        deckName = deckName,
+                        drafts = currentDrafts,
+                        regeneratingCardId = null,
+                        warningMessage = "No se pudo cargar el modelo para regenerar: ${initResult.exceptionOrNull()?.message}"
+                    )
+                    return@launch
+                }
+
+                val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction(
+                    FlashcardGenerationEngine.GenerationDensity.CONCISE
+                )
+                val userPrompt = FlashcardGenerationEngine.buildRegenerateUserPrompt(
+                    sourceParagraph = targetCard.sourceText,
+                    previousQuestion = targetCard.front
+                )
+
+                val responseBuilder = StringBuilder()
+                llmManager.generateFlashcardsStream(
+                    systemInstruction = systemInstruction,
+                    userPrompt = userPrompt,
+                    maxOutputTokens = 160
+                ).collect { status ->
+                    if (status is LocalLLMManager.InferenceStatus.Token) {
+                        responseBuilder.append(status.text)
+                    }
+                }
+
+                val replacement = FlashcardGenerationEngine.parseFlashcardsForChunk(
+                    rawOutput = responseBuilder.toString(),
+                    sourceParagraph = targetCard.sourceText,
+                    allowClozeComplement = false
+                ).firstOrNull()
+
+                if (replacement != null) {
+                    val updatedList = currentDrafts.map { card ->
+                        if (card.id == targetCard.id) replacement else card
+                    }
+                    _uiState.value = GeneratorState.Drafting(
+                        deckName = deckName,
+                        drafts = updatedList,
+                        regeneratingCardId = null,
+                        warningMessage = existingWarning
+                    )
+                } else {
+                    _uiState.value = GeneratorState.Drafting(
+                        deckName = deckName,
+                        drafts = currentDrafts,
+                        regeneratingCardId = null,
+                        warningMessage = "No se obtuvo una tarjeta alternativa válida para ese párrafo."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = GeneratorState.Drafting(
+                    deckName = deckName,
+                    drafts = currentDrafts,
+                    regeneratingCardId = null,
+                    warningMessage = "Error al regenerar tarjeta: ${e.message}"
+                )
+            } finally {
+                llmManager.close()
+                _cacheSizeBytes.value = llmManager.getCacheSizeBytes()
             }
         }
     }

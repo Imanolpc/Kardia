@@ -39,6 +39,9 @@ fun ModelSettingsDialog(
     downloadingModelId: String?,
     downloadProgress: Float,
     downloadMessage: String?,
+    deviceTotalRamMb: Int = 0,
+    cacheSizeBytes: Long = 0L,
+    onClearCache: () -> Unit = {},
     isModelDownloaded: (AIModelInfo) -> Boolean,
     onSelectModel: (AIModelInfo) -> Unit,
     onDownloadModel: (AIModelInfo) -> Unit,
@@ -151,7 +154,46 @@ fun ModelSettingsDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Gestión de caché GPU/CPU compilada
+                if (cacheSizeBytes > 10L * 1024L * 1024L) {
+                    val cacheMb = cacheSizeBytes / (1024.0 * 1024.0)
+                    val formattedCache = if (cacheMb >= 1024.0) {
+                        String.format(java.util.Locale.US, "%.2f GB", cacheMb / 1024.0)
+                    } else {
+                        String.format(java.util.Locale.US, "%.0f MB", cacheMb)
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Caché GPU/CPU: $formattedCache",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onClearCache,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text("Limpiar", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else {
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
 
                 // Model list
                 LazyColumn(
@@ -170,6 +212,7 @@ fun ModelSettingsDialog(
                             isDownloaded = isDownloaded,
                             isSelected = isSelected,
                             isDownloading = isDownloading,
+                            deviceTotalRamMb = deviceTotalRamMb,
                             downloadProgress = if (isDownloading) downloadProgress else 0f,
                             downloadMessage = if (isDownloading) downloadMessage else null,
                             onSelect = { onSelectModel(model) },
@@ -276,6 +319,7 @@ fun ModelItemCard(
     isDownloaded: Boolean,
     isSelected: Boolean,
     isDownloading: Boolean,
+    deviceTotalRamMb: Int = 0,
     downloadProgress: Float,
     downloadMessage: String?,
     onSelect: () -> Unit,
@@ -283,6 +327,7 @@ fun ModelItemCard(
     onDelete: () -> Unit
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val isLowRam = deviceTotalRamMb > 0 && deviceTotalRamMb < model.recommendedRamMb
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -374,6 +419,32 @@ fun ModelItemCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
             )
+
+            if (isLowRam) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Tu dispositivo tiene ${deviceTotalRamMb / 1024} GB RAM (recomendado: ${model.recommendedRamMb / 1024} GB+).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
 
             // Progreso de descarga si está descargando
             if (isDownloading) {

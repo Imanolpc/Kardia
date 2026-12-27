@@ -31,12 +31,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import imanolpc.kardia.core.ai.AIModelInfo
+import imanolpc.kardia.core.ai.FlashcardGenerationEngine
 import imanolpc.kardia.core.anki.DraftCard
 import imanolpc.kardia.core.auth.UserSession
 import imanolpc.kardia.core.util.ShareHelper
 import imanolpc.kardia.ui.ads.BannerAdView
 import imanolpc.kardia.ui.draft.FlashcardDraftEditorScreen
+import java.io.File
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -53,6 +56,8 @@ fun GeneratorScreen(
     val selectedModel by viewModel.selectedModel.collectAsState()
     val notesInput by viewModel.notesInput.collectAsState()
     val deckNameInput by viewModel.deckName.collectAsState()
+    val generationDensity by viewModel.generationDensity.collectAsState()
+    val includeCloze by viewModel.includeCloze.collectAsState()
 
     var pendingAnkiImport by remember { mutableStateOf<Pair<String, List<DraftCard>>?>(null) }
     val ankiPermission = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
@@ -102,11 +107,15 @@ fun GeneratorScreen(
                         notesText = notesInput,
                         deckName = deckNameInput,
                         activeModel = selectedModel,
+                        generationDensity = generationDensity,
+                        includeCloze = includeCloze,
                         userSession = userSession,
                         onOpenProfile = onOpenProfile,
                         onOpenSettings = { viewModel.openSettings() },
                         onNotesChanged = { viewModel.onNotesChanged(it) },
                         onDeckNameChanged = { viewModel.onDeckNameChanged(it) },
+                        onDensityChanged = { viewModel.setGenerationDensity(it) },
+                        onIncludeClozeChanged = { viewModel.setIncludeCloze(it) },
                         onGenerateClick = { notes, deckName ->
                             viewModel.generateFlashcards(notes, deckName)
                         },
@@ -126,7 +135,11 @@ fun GeneratorScreen(
                         deckName = state.deckName,
                         drafts = state.drafts,
                         warningMessage = state.warningMessage,
+                        regeneratingCardId = state.regeneratingCardId,
                         isAnkiDroidAvailable = isAnkiDroidAvailable,
+                        onRegenerateCard = { currentDrafts, card ->
+                            viewModel.regenerateSingleCard(state.deckName, currentDrafts, card)
+                        },
                         onSaveToKardia = { finalDrafts ->
                             viewModel.saveToKardia(state.deckName, finalDrafts)
                         },
@@ -398,14 +411,61 @@ fun IdleGeneratorLayout(
     notesText: String,
     deckName: String,
     activeModel: AIModelInfo?,
+    generationDensity: FlashcardGenerationEngine.GenerationDensity = FlashcardGenerationEngine.GenerationDensity.CONCISE,
+    includeCloze: Boolean = false,
     userSession: UserSession? = null,
     onOpenProfile: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onNotesChanged: (String) -> Unit,
     onDeckNameChanged: (String) -> Unit,
+    onDensityChanged: (FlashcardGenerationEngine.GenerationDensity) -> Unit = {},
+    onIncludeClozeChanged: (Boolean) -> Unit = {},
     onGenerateClick: (String, String) -> Unit,
     onDocumentSelected: (Uri, () -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
+    var isParsing by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            isParsing = true
+            onDocumentSelected(it) { isParsing = false }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            isParsing = true
+            onDocumentSelected(it) { isParsing = false }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val photoUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && photoUri != null) {
+            isParsing = true
+            onDocumentSelected(photoUri) { isParsing = false }
+        }
+    }
+
+    val estimatedChunks = remember(notesText, activeModel) {
+        if (notesText.isBlank()) {
+            0
+        } else {
+            FlashcardGenerationEngine.splitIntoChunks(
+                text = notesText,
+                maxChunkChars = FlashcardGenerationEngine.recommendedMaxChunkChars(activeModel)
+            ).chunks.size
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -539,65 +599,131 @@ fun IdleGeneratorLayout(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            var isParsing by remember { mutableStateOf(false) }
+            Text(
+                text = "Apuntes / Material de estudio",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Apuntes / Material de estudio",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-
-                val fileLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocument()
-                ) { uri: Uri? ->
-                    uri?.let {
-                        isParsing = true
-                        onDocumentSelected(it) {
-                            isParsing = false
-                        }
-                    }
-                }
-
-                TextButton(
-                    onClick = { fileLauncher.launch(arrayOf("application/pdf", "text/plain")) },
-                    enabled = !isParsing
+                OutlinedButton(
+                    onClick = {
+                        fileLauncher.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "text/plain",
+                                "text/markdown",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            )
+                        )
+                    },
+                    enabled = !isParsing,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     if (isParsing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Leyendo...", style = MaterialTheme.typography.labelSmall)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     } else {
                         Icon(
                             imageVector = Icons.Default.Description,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cargar PDF / TXT", style = MaterialTheme.typography.labelSmall)
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Archivo", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            val photoDir = File(context.cacheDir, "ocr_photos").apply { mkdirs() }
+                            val photoFile = File(photoDir, "scan_${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                photoFile
+                            )
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                "No se pudo abrir la cámara: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    enabled = !isParsing,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Cámara", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = { galleryLauncher.launch("image/*") },
+                    enabled = !isParsing,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Imagen", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            if (isParsing) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                    )
+                    Text(
+                        text = "Leyendo / OCR...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedTextField(
                 value = notesText,
                 onValueChange = onNotesChanged,
-                placeholder = { Text("Pega tus apuntes aquí o carga un archivo PDF/TXT...") },
+                placeholder = { Text("Pega tus apuntes o carga PDF, DOCX, TXT, MD o foto (OCR)...") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(220.dp)
                     .testTag("notes_input_field"),
                 shape = RoundedCornerShape(12.dp),
-                maxLines = 15,
+                maxLines = 12,
                 trailingIcon = {
                     if (notesText.isNotEmpty()) {
                         IconButton(onClick = { onNotesChanged("") }) {
@@ -610,6 +736,48 @@ fun IdleGeneratorLayout(
                     }
                 }
             )
+
+            if (notesText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${notesText.length} caracteres · ~$estimatedChunks sección(es)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlashcardGenerationEngine.GenerationDensity.values().forEach { mode ->
+                    FilterChip(
+                        selected = generationDensity == mode,
+                        onClick = { onDensityChanged(mode) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+                FilterChip(
+                    selected = includeCloze,
+                    onClick = { onIncludeClozeChanged(!includeCloze) },
+                    label = {
+                        Text(
+                            text = "Cloze auto",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
 
             state.errorMessage?.let { error ->
                 Spacer(modifier = Modifier.height(8.dp))
@@ -643,31 +811,36 @@ fun IdleGeneratorLayout(
 }
 
 /**
- * 3. PANTALLA DE CARGA REACTIVA Y PREVENCIÓN LMK
+ * 3. PANTALLA DE CARGA REACTIVA, STREAMING EN VIVO Y PREVENCIÓN LMK
+ * El banner de AdMob permanece fijo fuera del scroll para que el streaming nunca lo tape.
  */
 @Composable
 fun GeneratingLayout(
     state: GeneratorState.Generating,
     onCancelClick: () -> Unit
 ) {
+    val streamScrollState = rememberScrollState()
+    LaunchedEffect(state.partialText) {
+        streamScrollState.animateScrollTo(streamScrollState.maxValue)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Bloque superior fijo
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "Generando Tarjetas con IA",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             LinearProgressIndicator(
                 progress = { state.progress },
@@ -681,16 +854,30 @@ fun GeneratingLayout(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = state.subtaskDescription,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.subtaskDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Tarjetas: ${state.cardsGeneratedCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
 
             state.warningMessage?.let { warning ->
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = warning,
                     style = MaterialTheme.typography.labelSmall,
@@ -699,55 +886,97 @@ fun GeneratingLayout(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
             TextButton(onClick = onCancelClick) {
                 Text("Cancelar generación", color = MaterialTheme.colorScheme.error)
             }
         }
 
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = Color(0xFFFFF9C4)
-            ),
-            shape = RoundedCornerShape(12.dp),
+        // Bloque central flexible: Streaming en vivo + aviso LMK compacto
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(modifier = Modifier.padding(16.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = "Alerta de Hardware",
-                    tint = Color(0xFFF57C00),
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Column(
                     modifier = Modifier
-                        .size(36.dp)
-                        .padding(end = 8.dp)
-                )
-                Column {
+                        .fillMaxSize()
+                        .padding(12.dp)
+                ) {
                     Text(
-                        text = "¡IMPORTANTE! No salgas de Kardia",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD84315)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "El modelo está procesando de forma 100% local en tu memoria. Una vez termine la generación, la memoria RAM se liberará automáticamente al 100%.",
+                        text = "Vista previa en tiempo real",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.DarkGray,
-                        lineHeight = 15.sp
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(streamScrollState)
+                    ) {
+                        Text(
+                            text = state.partialText.ifBlank { "Preparando inferencia local en el dispositivo..." },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                lineHeight = 18.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFFFFF9C4)
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Alerta de Hardware",
+                        tint = Color(0xFFF57C00),
+                        modifier = Modifier
+                            .size(26.dp)
+                            .padding(end = 8.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "No salgas de Kardia durante el proceso",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD84315)
+                        )
+                        Text(
+                            text = "La IA corre en local y libera la RAM automáticamente al terminar.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.DarkGray,
+                            lineHeight = 14.sp
+                        )
+                    }
                 }
             }
         }
 
-        // Publicidad AdMob exclusiva durante la ejecución del análisis de la IA
+        // Publicidad AdMob fija fuera del scroll para garantizar visibilidad total
         BannerAdView(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(top = 8.dp)
         )
     }
 }

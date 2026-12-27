@@ -222,7 +222,7 @@ fun ModelSettingsDialog(
     // Modal para confirmar importación de archivo local
     if (showImportConfirmDialog != null) {
         val uri = showImportConfirmDialog!!
-        var customFileName by remember { mutableStateOf("custom_model_${System.currentTimeMillis()}.bin") }
+        var customFileName by remember { mutableStateOf("custom_model_${System.currentTimeMillis()}.litertlm") }
 
         AlertDialog(
             onDismissRequest = { showImportConfirmDialog = null },
@@ -240,7 +240,7 @@ fun ModelSettingsDialog(
                     OutlinedTextField(
                         value = customFileName,
                         onValueChange = { customFileName = it },
-                        label = { Text("Nombre de destino (.bin)") },
+                        label = { Text("Nombre de destino (.litertlm)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -249,10 +249,10 @@ fun ModelSettingsDialog(
             confirmButton = {
                 Button(
                     onClick = {
-                        val finalName = if (customFileName.endsWith(".bin") || customFileName.endsWith(".task")) {
+                        val finalName = if (customFileName.endsWith(".litertlm", ignoreCase = true)) {
                             customFileName
                         } else {
-                            "$customFileName.bin"
+                            "$customFileName.litertlm"
                         }
                         onImportLocalFile(uri, finalName)
                         showImportConfirmDialog = null
@@ -309,6 +309,7 @@ fun ModelItemCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -316,7 +317,8 @@ fun ModelItemCard(
                             text = model.name,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold
-                            )
+                            ),
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isSelected) {
                             Surface(

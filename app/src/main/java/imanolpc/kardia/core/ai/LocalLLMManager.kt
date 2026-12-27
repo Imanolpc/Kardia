@@ -2,27 +2,61 @@ package imanolpc.kardia.core.ai
 
 import android.content.Context
 import android.net.Uri
-import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import android.os.StatFs
+import android.util.Log
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.LogSeverity
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 class LocalLLMManager(private val context: Context) {
 
-    private var activeLlmInference: LlmInference? = null
+    companion object {
+        private const val TAG = "KardiaAI"
+        private const val MAX_NUM_TOKENS = 2048
+    }
+
+    @Volatile
+    private var activeEngine: Engine? = null
+
+    @Volatile
+    private var activeConversation: Conversation? = null
+
     val modelDirectory = File(context.filesDir, "llm")
+    private val cacheDirectory = File(context.cacheDir, "litertlm_cache")
 
     init {
         if (!modelDirectory.exists()) {
             modelDirectory.mkdirs()
+        }
+        if (!cacheDirectory.exists()) {
+            cacheDirectory.mkdirs()
         }
     }
 
@@ -42,11 +76,11 @@ class LocalLLMManager(private val context: Context) {
     }
 
     /**
-     * Verifica si existe al menos un modelo disponible en el dispositivo.
+     * Verifica si existe al menos un modelo compatible (.litertlm) disponible en el dispositivo.
      */
     fun hasAnyModelDownloaded(): Boolean {
         val files = modelDirectory.listFiles { file ->
-            file.isFile && (file.name.endsWith(".bin") || file.name.endsWith(".task")) && file.length() > 0
+            file.isFile && file.name.endsWith(".litertlm", ignoreCase = true) && file.length() > 0
         }
         return !files.isNullOrEmpty()
     }
@@ -64,43 +98,94 @@ class LocalLLMManager(private val context: Context) {
 
     /**
      * Descarga un modelo Over-The-Air (OTA) emitiendo el progreso en tiempo real.
+     * Incluye verificación previa de almacenamiento, reanudación con HTTP Range y cancelación limpia.
      */
     fun downloadModel(model: AIModelInfo): Flow<DownloadStatus> = callbackFlow {
-        withContext(Dispatchers.IO) {
+        var activeCall: Call? = null
+
+        val job = launch(Dispatchers.IO) {
             try {
+                val stat = StatFs(context.filesDir.path)
+                val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
+                val requiredBytes = if (model.sizeBytes > 0) model.sizeBytes + 150_000_000L else 1_000_000_000L
+                if (availableBytes < requiredBytes) {
+                    val neededMb = requiredBytes / (1024 * 1024)
+                    val freeMb = availableBytes / (1024 * 1024)
+                    trySend(
+                        DownloadStatus.Error(
+                            Exception("Espacio insuficiente en el dispositivo. Necesitas al menos $neededMb MB libres (disponibles: $freeMb MB).")
+                        )
+                    )
+                    close()
+                    return@launch
+                }
+
                 val finalFile = getModelFile(model.filename)
                 val tempFile = File(modelDirectory, "${model.filename}.tmp")
-                if (tempFile.exists()) tempFile.delete()
+                var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+
+                if (model.sizeBytes > 0 && existingBytes >= model.sizeBytes) {
+                    tempFile.delete()
+                    existingBytes = 0L
+                }
 
                 val client = OkHttpClient.Builder()
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(60, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
                     .build()
 
-                val request = Request.Builder().url(model.downloadUrl).build()
+                val requestBuilder = Request.Builder().url(model.downloadUrl)
+                if (existingBytes > 0L) {
+                    requestBuilder.addHeader("Range", "bytes=$existingBytes-")
+                }
+                val request = requestBuilder.build()
 
-                trySend(DownloadStatus.Progress(0.0f, "Conectando con el servidor..."))
+                val call = client.newCall(request)
+                activeCall = call
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        trySend(DownloadStatus.Error(Exception("Error en descarga: HTTP ${response.code}")))
+                val initialMsg = if (existingBytes > 0L) "Reanudando descarga..." else "Conectando con el servidor..."
+                val initialProgress = if (model.sizeBytes > 0 && existingBytes > 0L) {
+                    (existingBytes.toFloat() / model.sizeBytes).coerceIn(0f, 1f)
+                } else 0f
+                trySend(DownloadStatus.Progress(initialProgress, initialMsg))
+
+                call.execute().use { response ->
+                    val isPartial = response.code == 206
+                    val isSuccess = response.code == 200 || isPartial
+
+                    if (!isSuccess) {
+                        val friendlyError = mapHttpError(response.code, model)
+                        trySend(DownloadStatus.Error(Exception(friendlyError)))
                         close()
                         return@use
+                    }
+
+                    val append = isPartial
+                    if (!append && existingBytes > 0L) {
+                        existingBytes = 0L
+                        if (tempFile.exists()) tempFile.delete()
                     }
 
                     val body = response.body
                     if (body == null) {
-                        trySend(DownloadStatus.Error(Exception("Respuesta vacía del servidor")))
+                        trySend(DownloadStatus.Error(Exception("Respuesta vacía del servidor.")))
                         close()
                         return@use
                     }
 
-                    val totalBytes = if (body.contentLength() > 0) body.contentLength() else model.sizeBytes
-                    var bytesCopied = 0L
-                    val buffer = ByteArray(32 * 1024) // Buffer optimizado de 32KB
+                    val totalBytes = if (isPartial) {
+                        existingBytes + body.contentLength()
+                    } else {
+                        if (body.contentLength() > 0) body.contentLength() else model.sizeBytes
+                    }
+
+                    var bytesCopied = existingBytes
+                    val buffer = ByteArray(32 * 1024)
 
                     body.byteStream().use { inputStream ->
-                        FileOutputStream(tempFile).use { outputStream ->
+                        FileOutputStream(tempFile, append).use { outputStream ->
                             var bytesRead = inputStream.read(buffer)
                             var lastProgressReportTime = System.currentTimeMillis()
 
@@ -109,7 +194,7 @@ class LocalLLMManager(private val context: Context) {
                                 bytesCopied += bytesRead
 
                                 val currentTime = System.currentTimeMillis()
-                                if (currentTime - lastProgressReportTime > 150) { // Limitar emisiones a ~6 fps para no saturar UI
+                                if (currentTime - lastProgressReportTime > 150) {
                                     val progress = if (totalBytes > 0) bytesCopied.toFloat() / totalBytes else 0.0f
                                     val mbCopied = bytesCopied / (1024 * 1024)
                                     val mbTotal = totalBytes / (1024 * 1024)
@@ -126,29 +211,50 @@ class LocalLLMManager(private val context: Context) {
                         }
                     }
 
-                    // Renombrar archivo temporal al definitivo
+                    if (finalFile.exists()) finalFile.delete()
                     if (tempFile.renameTo(finalFile)) {
                         trySend(DownloadStatus.Success(finalFile.absolutePath))
                     } else {
-                        trySend(DownloadStatus.Error(Exception("No se pudo guardar el archivo final.")))
+                        trySend(DownloadStatus.Error(Exception("No se pudo guardar el archivo final en el almacenamiento.")))
                     }
                     close()
                 }
             } catch (e: Exception) {
-                trySend(DownloadStatus.Error(e))
+                if (e is IOException && (e.message?.contains("Socket closed", ignoreCase = true) == true || e.message?.contains("Canceled", ignoreCase = true) == true)) {
+                    // Cancelación intencional por awaitClose
+                } else {
+                    val friendlyError = mapThrowable(e)
+                    trySend(DownloadStatus.Error(Exception(friendlyError)))
+                }
                 close()
             }
         }
-        awaitClose { /* No-op */ }
+
+        awaitClose {
+            activeCall?.cancel()
+            job.cancel()
+        }
     }
 
     /**
-     * Importa un modelo local (.bin o .task) seleccionado por el usuario desde el almacenamiento
+     * Importa un modelo local (.litertlm) seleccionado por el usuario desde el almacenamiento
      * copiándolo a la carpeta privada de la app.
      */
     fun importModelFromUri(uri: Uri, targetFilename: String): Flow<DownloadStatus> = callbackFlow {
-        withContext(Dispatchers.IO) {
+        val job = launch(Dispatchers.IO) {
             try {
+                val totalBytes = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+                val stat = StatFs(context.filesDir.path)
+                val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
+
+                if (totalBytes > 0 && availableBytes < totalBytes + 100_000_000L) {
+                    val neededMb = (totalBytes + 100_000_000L) / (1024 * 1024)
+                    val freeMb = availableBytes / (1024 * 1024)
+                    trySend(DownloadStatus.Error(Exception("Espacio insuficiente en el dispositivo (necesitas $neededMb MB libres, disponibles: $freeMb MB).")))
+                    close()
+                    return@launch
+                }
+
                 val finalFile = getModelFile(targetFilename)
                 val tempFile = File(modelDirectory, "$targetFilename.tmp")
                 if (tempFile.exists()) tempFile.delete()
@@ -157,10 +263,9 @@ class LocalLLMManager(private val context: Context) {
                 if (inputStream == null) {
                     trySend(DownloadStatus.Error(Exception("No se pudo abrir el archivo seleccionado")))
                     close()
-                    return@withContext
+                    return@launch
                 }
 
-                val totalBytes = context.contentResolver.openFileDescriptor(uri, "r")?.statSize ?: -1L
                 var bytesCopied = 0L
                 val buffer = ByteArray(64 * 1024)
 
@@ -192,22 +297,51 @@ class LocalLLMManager(private val context: Context) {
                     }
                 }
 
+                if (finalFile.exists()) finalFile.delete()
                 if (tempFile.renameTo(finalFile)) {
                     trySend(DownloadStatus.Success(finalFile.absolutePath))
                 } else {
-                    trySend(DownloadStatus.Error(Exception("Error al importar el archivo final")))
+                    trySend(DownloadStatus.Error(Exception("Error al guardar el archivo importado.")))
                 }
                 close()
             } catch (e: Exception) {
-                trySend(DownloadStatus.Error(e))
+                trySend(DownloadStatus.Error(Exception(mapThrowable(e))))
                 close()
             }
         }
-        awaitClose { /* No-op */ }
+
+        awaitClose {
+            job.cancel()
+        }
+    }
+
+    private fun mapHttpError(code: Int, model: AIModelInfo): String {
+        return when (code) {
+            401, 403 -> "El modelo '${model.name}' requiere autorización o el enlace ha caducado (HTTP $code)."
+            404 -> "El archivo de '${model.name}' no se encuentra en el servidor (HTTP 404). Comprueba que esté disponible en el catálogo."
+            in 500..599 -> "El servidor de descarga no se encuentra disponible temporalmente (HTTP $code). Inténtalo más tarde."
+            else -> "Error en el servidor durante la descarga: HTTP $code"
+        }
+    }
+
+    private fun mapThrowable(e: Throwable): String {
+        return when (e) {
+            is UnknownHostException -> "Sin conexión a internet o el servidor no responde."
+            is SocketTimeoutException -> "La conexión tardó demasiado tiempo en responder (Tiempo de espera agotado)."
+            is IOException -> {
+                val msg = e.message ?: ""
+                when {
+                    msg.contains("ENOSPC", ignoreCase = true) -> "Almacenamiento interno insuficiente durante la descarga."
+                    msg.contains("Canceled", ignoreCase = true) || msg.contains("Socket closed", ignoreCase = true) -> "Descarga cancelada."
+                    else -> "Error de red/almacenamiento: ${e.message}"
+                }
+            }
+            else -> e.message ?: "Error desconocido durante la descarga."
+        }
     }
 
     /**
-     * Inicializa LlmInference bajo demanda. Solo debe llamarse justo antes de generar.
+     * Inicializa el Engine de LiteRT-LM bajo demanda (GPU con fallback automático a CPU).
      */
     suspend fun initializeModel(model: AIModelInfo): Result<Unit> = withContext(Dispatchers.IO) {
         return@withContext try {
@@ -216,63 +350,125 @@ class LocalLLMManager(private val context: Context) {
                 return@withContext Result.failure(Exception("El modelo '${model.name}' no está descargado."))
             }
 
-            // Cerrar cualquier instancia previa para no duplicar uso de RAM
+            if (!file.name.endsWith(".litertlm", ignoreCase = true)) {
+                return@withContext Result.failure(
+                    Exception("El archivo '${file.name}' usa un formato heredado. Descarga un modelo .litertlm actualizado desde Ajustes.")
+                )
+            }
+
             close()
+            Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
+            if (!cacheDirectory.exists()) cacheDirectory.mkdirs()
 
-            val options = LlmInference.LlmInferenceOptions.builder()
-                .setModelPath(file.absolutePath)
-                .setMaxTopK(40)
-                .setMaxTokens(2048)
-                .build()
+            val engine = try {
+                val gpuConfig = EngineConfig(
+                    modelPath = file.absolutePath,
+                    backend = Backend.GPU(),
+                    maxNumTokens = MAX_NUM_TOKENS,
+                    cacheDir = cacheDirectory.absolutePath
+                )
+                Engine(gpuConfig).apply { initialize() }
+            } catch (gpuError: Throwable) {
+                Log.w(TAG, "GPU backend no disponible, usando CPU fallback: ${gpuError.message}")
+                val cpuConfig = EngineConfig(
+                    modelPath = file.absolutePath,
+                    backend = Backend.CPU(),
+                    maxNumTokens = MAX_NUM_TOKENS,
+                    cacheDir = cacheDirectory.absolutePath
+                )
+                Engine(cpuConfig).apply { initialize() }
+            }
 
-            activeLlmInference = LlmInference.createFromOptions(context, options)
+            activeEngine = engine
             Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (e: Throwable) {
+            close()
+            Result.failure(Exception(e.message ?: "Error al inicializar LiteRT-LM", e))
         }
     }
 
     /**
-     * Genera respuestas en streaming asíncrono desde el modelo actualmente activo.
+     * Genera respuestas en streaming asíncrono usando una Conversation aislada por fragmento.
      */
-    fun generateFlashcardsStream(prompt: String): Flow<InferenceStatus> = callbackFlow {
-        val inference = activeLlmInference
-        if (inference == null) {
-            trySend(InferenceStatus.Error(Exception("Modelo de IA no inicializado en memoria")))
-            close()
-            return@callbackFlow
+    fun generateFlashcardsStream(
+        systemInstruction: String,
+        userPrompt: String
+    ): Flow<InferenceStatus> = flow {
+        val engine = activeEngine
+        if (engine == null || !engine.isInitialized()) {
+            emit(InferenceStatus.Error(Exception("Motor LiteRT-LM no inicializado en memoria")))
+            return@flow
         }
 
-        trySend(InferenceStatus.Starting)
+        emit(InferenceStatus.Starting)
+
+        val conversationConfig = ConversationConfig(
+            systemInstruction = Contents.of(systemInstruction),
+            samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2),
+            extraContext = mapOf("enable_thinking" to false),
+            thinkingConfig = ThinkingConfig(enableThinking = false),
+            maxOutputToken = 240
+        )
+
+        val conversation = engine.createConversation(conversationConfig)
+        activeConversation = conversation
 
         try {
-            inference.generateResponseAsync(prompt) { partialResult, done ->
-                if (partialResult != null) {
-                    trySend(InferenceStatus.Token(partialResult))
-                }
-                if (done) {
-                    trySend(InferenceStatus.Completed)
-                    close()
+            conversation.sendMessageAsync(
+                userPrompt,
+                extraContext = mapOf("enable_thinking" to false)
+            ).collect { message ->
+                val chunkText = message.contents.contents
+                    .filterIsInstance<Content.Text>()
+                    .joinToString("") { it.text }
+                if (chunkText.isNotEmpty()) {
+                    emit(InferenceStatus.Token(chunkText))
                 }
             }
-        } catch (e: Exception) {
-            trySend(InferenceStatus.Error(e))
-            close()
+            emit(InferenceStatus.Completed)
+        } finally {
+            try {
+                if (conversation.isAlive) {
+                    conversation.cancelProcess()
+                }
+            } catch (_: Throwable) {
+            }
+            try {
+                conversation.close()
+            } catch (_: Throwable) {
+            }
+            if (activeConversation === conversation) {
+                activeConversation = null
+            }
         }
-
-        awaitClose { /* No-op */ }
-    }
+    }.catch { throwable ->
+        emit(InferenceStatus.Error(throwable))
+    }.onCompletion {
+        activeConversation = null
+    }.flowOn(Dispatchers.IO)
 
     /**
-     * Cierra y destruye la instancia del modelo en memoria nativa
+     * Cierra y destruye la instancia del motor en memoria nativa
      * y fuerza la recolección de basura para devolver la RAM a Android.
      */
     fun close() {
         try {
-            activeLlmInference?.close()
-        } catch (ignored: Exception) {
+            activeConversation?.let { conv ->
+                if (conv.isAlive) {
+                    conv.cancelProcess()
+                }
+                conv.close()
+            }
+        } catch (_: Throwable) {
         } finally {
-            activeLlmInference = null
+            activeConversation = null
+        }
+
+        try {
+            activeEngine?.close()
+        } catch (_: Throwable) {
+        } finally {
+            activeEngine = null
             System.gc()
         }
     }

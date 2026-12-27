@@ -173,6 +173,23 @@ class AuthViewModel(
         }
     }
 
+    fun deleteAccount(onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            _errorMessage.value = null
+            val result = authRepository.deleteAccount()
+            _isLoading.value = false
+            result.onSuccess {
+                signOut()
+                onSuccess()
+            }.onFailure {
+                val msg = it.message ?: "No se pudo eliminar la cuenta."
+                _errorMessage.value = msg
+                onError(msg)
+            }
+        }
+    }
+
     fun signOut() {
         authRepository.signOut()
         _email.value = ""

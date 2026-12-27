@@ -6,21 +6,23 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import imanolpc.kardia.core.ai.AIModelInfo
+import imanolpc.kardia.core.ai.FlashcardGenerationEngine
 import imanolpc.kardia.core.ai.LocalLLMManager
 import imanolpc.kardia.core.ai.ModelCatalogRepository
 import imanolpc.kardia.core.anki.AnkiApkgCompiler
 import imanolpc.kardia.core.anki.AnkiDroidConnector
 import imanolpc.kardia.core.anki.DraftCard
+import imanolpc.kardia.core.database.DeckRepository
 import imanolpc.kardia.core.util.DocumentParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import imanolpc.kardia.core.database.DeckRepository
 import java.io.File
-import java.util.UUID
 
 class GeneratorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -32,6 +34,13 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _uiState = MutableStateFlow<GeneratorState>(GeneratorState.ModelNotDownloaded())
     val uiState: StateFlow<GeneratorState> = _uiState.asStateFlow()
+
+    // Persistencia del formulario entre pestañas
+    private val _notesInput = MutableStateFlow("")
+    val notesInput: StateFlow<String> = _notesInput.asStateFlow()
+
+    private val _deckName = MutableStateFlow("Kardia AI Deck")
+    val deckName: StateFlow<String> = _deckName.asStateFlow()
 
     // Model settings state
     private val _availableModels = MutableStateFlow<List<AIModelInfo>>(AIModelInfo.DEFAULT_CATALOG)
@@ -52,8 +61,31 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
+    private var generationJob: Job? = null
+
     init {
         loadCatalogAndCheckModel()
+    }
+
+    fun onNotesChanged(notes: String) {
+        _notesInput.value = notes
+        val state = _uiState.value
+        if (state is GeneratorState.Idle && state.errorMessage != null) {
+            _uiState.value = state.copy(notesInput = notes, errorMessage = null)
+        }
+    }
+
+    fun onDeckNameChanged(name: String) {
+        _deckName.value = name
+    }
+
+    fun showErrorMessage(message: String) {
+        val state = _uiState.value
+        if (state is GeneratorState.Idle) {
+            _uiState.value = state.copy(errorMessage = message)
+        } else {
+            _uiState.value = GeneratorState.Error(message)
+        }
     }
 
     /**
@@ -66,14 +98,23 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
             _availableModels.value = models
 
             val selectedId = catalogRepository.getSelectedModelId()
-            val currentSelected = models.find { it.id == selectedId } 
-                ?: models.find { llmManager.isModelDownloaded(it) } 
+            val currentSelected = models.find { it.id == selectedId }
+                ?: models.find { llmManager.isModelDownloaded(it) }
                 ?: models.firstOrNull()
-            
+
             _selectedModel.value = currentSelected
 
+            val currentState = _uiState.value
+            if (currentState is GeneratorState.Generating || currentState is GeneratorState.Drafting) {
+                return@launch
+            }
+
             if (currentSelected != null && llmManager.isModelDownloaded(currentSelected)) {
-                _uiState.value = GeneratorState.Idle(activeModel = currentSelected)
+                _uiState.value = GeneratorState.Idle(
+                    notesInput = _notesInput.value,
+                    deckName = _deckName.value,
+                    activeModel = currentSelected
+                )
             } else {
                 _uiState.value = GeneratorState.ModelNotDownloaded(
                     downloadMessage = "Descarga o importa un modelo para comenzar.",
@@ -98,14 +139,13 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectModel(model: AIModelInfo) {
         _selectedModel.value = model
         catalogRepository.setSelectedModelId(model.id)
-        
+
         if (llmManager.isModelDownloaded(model)) {
-            val currentState = _uiState.value
-            if (currentState is GeneratorState.Idle) {
-                _uiState.value = currentState.copy(activeModel = model)
-            } else {
-                _uiState.value = GeneratorState.Idle(activeModel = model)
-            }
+            _uiState.value = GeneratorState.Idle(
+                notesInput = _notesInput.value,
+                deckName = _deckName.value,
+                activeModel = model
+            )
         } else {
             _uiState.value = GeneratorState.ModelNotDownloaded(
                 downloadMessage = "El modelo ${model.name} no está descargado.",
@@ -186,7 +226,6 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     is LocalLLMManager.DownloadStatus.Success -> {
                         _downloadingModelId.value = null
                         _downloadProgress.value = 1f
-                        // Recargar catálogo para incluir el nuevo archivo local
                         loadCatalogAndCheckModel()
                     }
                     is LocalLLMManager.DownloadStatus.Error -> {
@@ -211,12 +250,24 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     /**
      * Extrae de forma asíncrona en IO el texto de un PDF o TXT.
      */
-    fun extractTextFromDocument(uri: Uri, onTextExtracted: (String) -> Unit) {
+    fun extractTextFromDocument(uri: Uri, onCompleted: () -> Unit) {
         viewModelScope.launch {
-            val text = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 DocumentParser.extractTextFromUri(getApplication(), uri)
             }
-            onTextExtracted(text)
+            result.onSuccess { extractedText ->
+                _notesInput.value = extractedText
+                val current = _uiState.value
+                if (current is GeneratorState.Idle) {
+                    _uiState.value = current.copy(notesInput = extractedText, errorMessage = null)
+                }
+            }.onFailure { error ->
+                val current = _uiState.value
+                if (current is GeneratorState.Idle) {
+                    _uiState.value = current.copy(errorMessage = error.message ?: "No se pudo leer el documento.")
+                }
+            }
+            onCompleted()
         }
     }
 
@@ -225,10 +276,14 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
      * Carga el modelo bajo demanda (Lazy) y lo destruye de la RAM inmediatamente tras finalizar.
      */
     fun generateFlashcards(notes: String, deckName: String) {
+        _notesInput.value = notes
+        val effectiveDeckName = deckName.trim().ifEmpty { "Kardia AI Deck" }
+        _deckName.value = effectiveDeckName
+
         if (notes.isBlank()) {
             _uiState.value = GeneratorState.Idle(
                 notesInput = notes,
-                deckName = deckName,
+                deckName = effectiveDeckName,
                 errorMessage = "Los apuntes no pueden estar vacíos",
                 activeModel = _selectedModel.value
             )
@@ -245,38 +300,25 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         _uiState.value = GeneratorState.Generating(0.05f, "Inicializando motor '${model.name}' en memoria...")
-        generateFlashcardsScoped(notes, deckName, model)
+        generateFlashcardsScoped(notes, effectiveDeckName, model)
     }
 
-    /**
-     * Divide los apuntes en secciones óptimas.
-     */
-    private fun splitIntoChunks(text: String): List<String> {
-        val rawParagraphs = text.split(Regex("(\r?\n){2,}"))
-            .map { it.trim() }
-            .filter { it.length > 20 }
-
-        if (rawParagraphs.size >= 2) {
-            return rawParagraphs.take(4) // Hasta 4 párrafos clave
-        }
-
-        val lines = text.lines()
-            .map { it.trim() }
-            .filter { it.length > 20 }
-
-        if (lines.size >= 2) {
-            return lines.chunked(2).map { it.joinToString(" ") }.take(4)
-        }
-
-        return listOf(text.trim())
+    fun cancelGeneration() {
+        generationJob?.cancel()
+        generationJob = null
+        llmManager.close()
+        resetToIdle()
     }
 
     /**
      * Ejecución Scoped: Inicializa en RAM -> Infiere tokens -> Destruye modelo de RAM (close + GC).
      */
     private fun generateFlashcardsScoped(notes: String, deckName: String, model: AIModelInfo) {
-        viewModelScope.launch(Dispatchers.Default) {
+        generationJob?.cancel()
+        generationJob = viewModelScope.launch(Dispatchers.Default) {
             val allDrafts = mutableListOf<DraftCard>()
+            val chunkErrors = mutableListOf<String>()
+
             try {
                 // 1. Cargar modelo en memoria RAM
                 val initResult = llmManager.initializeModel(model)
@@ -287,99 +329,88 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
-                // 2. Procesar secciones
-                val chunks = splitIntoChunks(notes)
+                // 2. Segmentar apuntes sin desbordar el contexto
+                val chunkResult = FlashcardGenerationEngine.splitIntoChunks(notes)
+                val chunks = chunkResult.chunks
                 val totalChunks = chunks.size
 
+                if (totalChunks == 0) {
+                    _uiState.value = GeneratorState.Error("No se encontró texto suficiente para generar tarjetas.")
+                    return@launch
+                }
+
+                val truncationNotice = if (chunkResult.wasTruncated) {
+                    "Nota: el texto superaba el límite por sesión y se procesaron los primeros $totalChunks de ${chunkResult.totalOriginalChunks} fragmentos."
+                } else null
+
+                val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction()
+
                 for ((chunkIndex, chunk) in chunks.withIndex()) {
-                    val progressVal = 0.15f + (chunkIndex.toFloat() / totalChunks) * 0.70f
+                    val progressVal = 0.15f + (chunkIndex.toFloat() / totalChunks) * 0.75f
                     _uiState.value = GeneratorState.Generating(
                         progress = progressVal,
-                        subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks..."
+                        subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks...",
+                        warningMessage = truncationNotice
                     )
 
-                    val prompt = """
-                        <start_of_turn>user
-                        Lee este texto y extrae 1 pregunta directa de estudio con su respuesta corta (1 a 4 palabras).
-                        
-                        REGLAS:
-                        - La respuesta "A:" DEBE ser solo 1 a 4 palabras (el dato o concepto clave).
-                        - PROHIBIDO escribir frases completas en "A:".
-                        - Basado únicamente en el texto.
+                    val userPrompt = FlashcardGenerationEngine.buildUserPrompt(chunk)
+                    val responseBuilder = StringBuilder()
 
-                        FORMATO DE SALIDA:
-                        Q: [Pregunta directa y concisa]
-                        A: [1 a 4 palabras clave]
-
-                        TEXTO:
-                        $chunk<end_of_turn>
-                        <start_of_turn>model
-                        Q:
-                    """.trimIndent()
-
-                    var chunkResponse = "Q:"
-
-                    llmManager.generateFlashcardsStream(prompt).collect { status ->
+                    llmManager.generateFlashcardsStream(systemInstruction, userPrompt).collect { status ->
                         when (status) {
                             is LocalLLMManager.InferenceStatus.Token -> {
-                                chunkResponse += status.text
+                                responseBuilder.append(status.text)
                             }
                             is LocalLLMManager.InferenceStatus.Completed -> {
-                                Log.d("KardiaAI", "Sección ${chunkIndex + 1}/$totalChunks completada:\n$chunkResponse")
+                                Log.d("KardiaAI", "Sección ${chunkIndex + 1}/$totalChunks completada:\n$responseBuilder")
                             }
                             is LocalLLMManager.InferenceStatus.Error -> {
-                                Log.e("KardiaAI", "Error en sección ${chunkIndex + 1}", status.exception)
+                                val msg = status.exception.message ?: "Error de inferencia desconocido"
+                                chunkErrors.add(msg)
+                                Log.e("KardiaAI", "Error en sección ${chunkIndex + 1}: $msg", status.exception)
                             }
                             else -> {}
                         }
                     }
 
-                    val cards = parseFlashcardsForChunk(chunkResponse, chunk)
+                    val cards = FlashcardGenerationEngine.parseFlashcardsForChunk(
+                        rawOutput = responseBuilder.toString(),
+                        sourceParagraph = chunk,
+                        allowClozeComplement = true
+                    )
                     allDrafts.addAll(cards)
                 }
 
                 if (allDrafts.isEmpty()) {
-                    _uiState.value = GeneratorState.Error(
-                        "No se pudieron generar tarjetas para este texto. Intenta con un texto más claro o breve."
-                    )
+                    val errorDetail = if (chunkErrors.isNotEmpty()) {
+                        "No se pudieron generar tarjetas (${chunkErrors.first()})."
+                    } else {
+                        "El modelo no pudo extraer tarjetas Q/A válidas para este texto. Prueba con apuntes más estructurados o selecciona otro modelo."
+                    }
+                    _uiState.value = GeneratorState.Error(errorDetail)
                 } else {
+                    val warning = when {
+                        truncationNotice != null && chunkErrors.isNotEmpty() ->
+                            "$truncationNotice Además, ${chunkErrors.size} fragmento(s) fallaron durante la inferencia."
+                        truncationNotice != null -> truncationNotice
+                        chunkErrors.isNotEmpty() ->
+                            "Aviso: ${chunkErrors.size} fragmento(s) tuvieron errores de inferencia y se omitieron."
+                        else -> null
+                    }
                     _uiState.value = GeneratorState.Drafting(
                         deckName = deckName,
-                        drafts = allDrafts
+                        drafts = allDrafts,
+                        warningMessage = warning
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = GeneratorState.Error("Error durante la generación: ${e.message}")
             } finally {
                 // 3. LIBERACIÓN INMEDIATA DE MEMORIA RAM
                 llmManager.close()
             }
-        }
-    }
-
-    /**
-     * Actualiza el borrador en la lista.
-     */
-    fun updateDraftCard(index: Int, updatedCard: DraftCard) {
-        val currentState = _uiState.value
-        if (currentState is GeneratorState.Drafting) {
-            val updatedList = currentState.drafts.toMutableList().apply {
-                this[index] = updatedCard
-            }
-            _uiState.value = currentState.copy(drafts = updatedList)
-        }
-    }
-
-    /**
-     * Elimina una tarjeta del borrador.
-     */
-    fun deleteDraftCard(index: Int) {
-        val currentState = _uiState.value
-        if (currentState is GeneratorState.Drafting) {
-            val updatedList = currentState.drafts.toMutableList().apply {
-                removeAt(index)
-            }
-            _uiState.value = currentState.copy(drafts = updatedList)
         }
     }
 
@@ -408,7 +439,7 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Compila y exporta las tarjetas a un archivo .apkg local.
+     * Compila y exporta las tarjetas a un archivo .apkg local listo para compartir.
      */
     fun exportToApkg(deckName: String, drafts: List<DraftCard>) {
         if (drafts.isEmpty()) {
@@ -422,14 +453,15 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
             val exportDir = File(getApplication<Application>().filesDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
 
-            val sanitizedDeckName = deckName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val sanitizedDeckName = deckName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Kardia_Deck" }
             val targetFile = File(exportDir, "$sanitizedDeckName.apkg")
 
             val result = compiler.compile(drafts, deckName, targetFile)
             if (result.isSuccess) {
                 _uiState.value = GeneratorState.Success(
                     message = "¡Mazo compilado exitosamente!",
-                    detail = "Archivo exportado localmente en:\n${targetFile.absolutePath}"
+                    detail = "Archivo '${targetFile.name}' listo para compartir o abrir directamente en Anki.",
+                    exportedFile = targetFile
                 )
             } else {
                 _uiState.value = GeneratorState.Error(
@@ -470,159 +502,19 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     fun resetToIdle() {
         val model = _selectedModel.value
         if (model != null && llmManager.isModelDownloaded(model)) {
-            _uiState.value = GeneratorState.Idle(activeModel = model)
+            _uiState.value = GeneratorState.Idle(
+                notesInput = _notesInput.value,
+                deckName = _deckName.value,
+                activeModel = model
+            )
         } else {
             _uiState.value = GeneratorState.ModelNotDownloaded(selectedModel = model)
         }
     }
 
-    private fun cleanAnswer(answer: String): String {
-        var clean = answer.trim()
-        val prefixes = listOf(
-            Regex("^El\\s+[A-Za-z0-9_áéíóúÁÉÍÓÚñÑ]+\\s+es\\s+", RegexOption.IGNORE_CASE),
-            Regex("^La\\s+[A-Za-z0-9_áéíóúÁÉÍÓÚñÑ]+\\s+es\\s+", RegexOption.IGNORE_CASE),
-            Regex("^Los\\s+[A-Za-z0-9_áéíóúÁÉÍÓÚñÑ]+\\s+son\\s+", RegexOption.IGNORE_CASE),
-            Regex("^Las\\s+[A-Za-z0-9_áéíóúÁÉÍÓÚñÑ]+\\s+son\\s+", RegexOption.IGNORE_CASE),
-            Regex("^Se\\s+puede\\s+[A-Za-z0-9_áéíóúÁÉÍÓÚñÑ]+\\s+", RegexOption.IGNORE_CASE),
-            Regex("^Es\\s+un\\s+", RegexOption.IGNORE_CASE),
-            Regex("^Es\\s+una\\s+", RegexOption.IGNORE_CASE)
-        )
-        for (prefix in prefixes) {
-            clean = clean.replace(prefix, "")
-        }
-        
-        val words = clean.split(Regex("\\s+"))
-        if (words.size > 5) {
-            val firstComma = clean.indexOf(',')
-            if (firstComma in 3..35) {
-                clean = clean.substring(0, firstComma).trim()
-            } else {
-                clean = words.take(4).joinToString(" ")
-            }
-        }
-        
-        return clean.trim().removeSuffix(".")
-    }
-
-    private fun parseFlashcardsForChunk(text: String, sourceParagraph: String): List<DraftCard> {
-        val list = mutableListOf<DraftCard>()
-        val blocks = if (text.contains("---")) {
-            text.split("---")
-        } else {
-            text.split(Regex("(?=Q:)", RegexOption.IGNORE_CASE))
-        }
-
-        for (block in blocks) {
-            val lines = block.trim().lines()
-            var front = ""
-            var back = ""
-
-            for (line in lines) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("Q:", ignoreCase = true)) {
-                    front = trimmed.substring(2).trim()
-                } else if (trimmed.startsWith("A:", ignoreCase = true)) {
-                    back = trimmed.substring(2).trim()
-                } else if (trimmed.startsWith("Pregunta:", ignoreCase = true)) {
-                    front = trimmed.substring(9).trim()
-                } else if (trimmed.startsWith("Respuesta:", ignoreCase = true)) {
-                    back = trimmed.substring(10).trim()
-                } else if (trimmed.startsWith("**Q:**", ignoreCase = true)) {
-                    front = trimmed.substring(6).trim()
-                } else if (trimmed.startsWith("**A:**", ignoreCase = true)) {
-                    back = trimmed.substring(6).trim()
-                }
-            }
-
-            front = front.replace("**", "").trim()
-            back = cleanAnswer(back.replace("**", "").trim())
-
-            if (front.contains("[Pregunta") || front.contains("[Frase") || back.contains("[Respuesta") || back.contains("[Dato")) {
-                continue
-            }
-
-            if (front.isNotEmpty() && back.isNotEmpty()) {
-                list.add(
-                    DraftCard(
-                        id = UUID.randomUUID().toString(),
-                        front = front,
-                        back = back,
-                        sourceText = sourceParagraph
-                    )
-                )
-            }
-        }
-
-        if (list.isEmpty()) {
-            val lines = text.lines()
-            var currentQ = ""
-            for (line in lines) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("Q:", ignoreCase = true) || trimmed.startsWith("Pregunta:", ignoreCase = true)) {
-                    val prefixLen = if (trimmed.startsWith("Q:", ignoreCase = true)) 2 else 9
-                    currentQ = trimmed.substring(prefixLen).replace("**", "").trim()
-                } else if ((trimmed.startsWith("A:", ignoreCase = true) || trimmed.startsWith("Respuesta:", ignoreCase = true)) && currentQ.isNotEmpty()) {
-                    val prefixLen = if (trimmed.startsWith("A:", ignoreCase = true)) 2 else 10
-                    val currentA = cleanAnswer(trimmed.substring(prefixLen).replace("**", "").trim())
-                    if (!currentQ.contains("[Pregunta") && !currentA.contains("[Respuesta") && currentA.isNotEmpty()) {
-                        list.add(
-                            DraftCard(
-                                id = UUID.randomUUID().toString(),
-                                front = currentQ,
-                                back = currentA,
-                                sourceText = sourceParagraph
-                            )
-                        )
-                    }
-                    currentQ = ""
-                }
-            }
-        }
-
-        val sentences = sourceParagraph.split(Regex("(?<=[.!?])\\s+")).filter { it.trim().length > 15 }
-        var clozeFront = ""
-        var clozeBack = ""
-
-        if (list.isNotEmpty()) {
-            val answerKey = list.first().back
-            for (sentence in sentences) {
-                if (sentence.contains(answerKey, ignoreCase = true)) {
-                    clozeFront = sentence.replace(
-                        Regex(Regex.escape(answerKey), RegexOption.IGNORE_CASE),
-                        "_______"
-                    )
-                    clozeBack = answerKey
-                    break
-                }
-            }
-        }
-
-        if (clozeFront.isEmpty() && sentences.isNotEmpty()) {
-            val targetSentence = sentences.first().trim()
-            val words = targetSentence.split(" ").filter { it.length > 4 && !it.startsWith("http") }
-            if (words.isNotEmpty()) {
-                val chosenWord = words.last().trim().removeSuffix(".").removeSuffix(",")
-                clozeFront = targetSentence.replace(chosenWord, "_______")
-                clozeBack = chosenWord
-            }
-        }
-
-        if (clozeFront.isNotEmpty() && clozeBack.isNotEmpty()) {
-            list.add(
-                DraftCard(
-                    id = UUID.randomUUID().toString(),
-                    front = clozeFront,
-                    back = clozeBack,
-                    sourceText = sourceParagraph
-                )
-            )
-        }
-
-        return list
-    }
-
     override fun onCleared() {
         super.onCleared()
+        generationJob?.cancel()
         llmManager.close()
     }
 }

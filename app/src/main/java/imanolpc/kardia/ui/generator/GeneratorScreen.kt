@@ -1,18 +1,21 @@
 package imanolpc.kardia.ui.generator
 
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Tune
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.net.Uri
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,17 +23,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import imanolpc.kardia.core.ai.AIModelInfo
-import imanolpc.kardia.ui.draft.FlashcardDraftEditorScreen
-import imanolpc.kardia.ui.settings.ModelSettingsDialog
-
-import androidx.compose.foundation.shape.CircleShape
+import imanolpc.kardia.core.anki.DraftCard
 import imanolpc.kardia.core.auth.UserSession
+import imanolpc.kardia.core.util.ShareHelper
 import imanolpc.kardia.ui.ads.BannerAdView
+import imanolpc.kardia.ui.draft.FlashcardDraftEditorScreen
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -40,15 +46,31 @@ fun GeneratorScreen(
     onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val isAnkiDroidAvailable = remember { viewModel.isAnkiDroidAvailable() }
 
-    val availableModels by viewModel.availableModels.collectAsState()
     val selectedModel by viewModel.selectedModel.collectAsState()
-    val downloadingModelId by viewModel.downloadingModelId.collectAsState()
-    val downloadProgress by viewModel.downloadProgress.collectAsState()
-    val downloadMessage by viewModel.downloadMessage.collectAsState()
-    val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
+    val notesInput by viewModel.notesInput.collectAsState()
+    val deckNameInput by viewModel.deckName.collectAsState()
+
+    var pendingAnkiImport by remember { mutableStateOf<Pair<String, List<DraftCard>>?>(null) }
+    val ankiPermission = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
+    val ankiPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingAnkiImport
+        pendingAnkiImport = null
+        if (granted && pending != null) {
+            viewModel.importToAnkiDroid(pending.first, pending.second)
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                "Se necesita el permiso de base de datos de AnkiDroid. También puedes usar 'Exportar .apkg'.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     Box(
         modifier = modifier
@@ -77,25 +99,33 @@ fun GeneratorScreen(
                 is GeneratorState.Idle -> {
                     IdleGeneratorLayout(
                         state = state,
+                        notesText = notesInput,
+                        deckName = deckNameInput,
                         activeModel = selectedModel,
                         userSession = userSession,
                         onOpenProfile = onOpenProfile,
                         onOpenSettings = { viewModel.openSettings() },
+                        onNotesChanged = { viewModel.onNotesChanged(it) },
+                        onDeckNameChanged = { viewModel.onDeckNameChanged(it) },
                         onGenerateClick = { notes, deckName ->
                             viewModel.generateFlashcards(notes, deckName)
                         },
-                        onDocumentSelected = { uri, onExtracted ->
-                            viewModel.extractTextFromDocument(uri, onExtracted)
+                        onDocumentSelected = { uri, onCompleted ->
+                            viewModel.extractTextFromDocument(uri, onCompleted)
                         }
                     )
                 }
                 is GeneratorState.Generating -> {
-                    GeneratingLayout(state = state)
+                    GeneratingLayout(
+                        state = state,
+                        onCancelClick = { viewModel.cancelGeneration() }
+                    )
                 }
                 is GeneratorState.Drafting -> {
                     FlashcardDraftEditorScreen(
                         deckName = state.deckName,
                         drafts = state.drafts,
+                        warningMessage = state.warningMessage,
                         isAnkiDroidAvailable = isAnkiDroidAvailable,
                         onSaveToKardia = { finalDrafts ->
                             viewModel.saveToKardia(state.deckName, finalDrafts)
@@ -104,7 +134,13 @@ fun GeneratorScreen(
                             viewModel.exportToApkg(state.deckName, finalDrafts)
                         },
                         onImportToAnkiDroid = { finalDrafts ->
-                            viewModel.importToAnkiDroid(state.deckName, finalDrafts)
+                            val hasPerm = ContextCompat.checkSelfPermission(context, ankiPermission) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                viewModel.importToAnkiDroid(state.deckName, finalDrafts)
+                            } else {
+                                pendingAnkiImport = state.deckName to finalDrafts
+                                ankiPermissionLauncher.launch(ankiPermission)
+                            }
                         },
                         onBack = { viewModel.resetToIdle() }
                     )
@@ -112,6 +148,11 @@ fun GeneratorScreen(
                 is GeneratorState.Success -> {
                     SuccessLayout(
                         state = state,
+                        onShareFile = { file ->
+                            ShareHelper.shareApkgFile(context, file).onFailure {
+                                Toast.makeText(context, "No se pudo compartir: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onNewDeckClick = { viewModel.resetToIdle() }
                     )
                 }
@@ -122,24 +163,6 @@ fun GeneratorScreen(
                     )
                 }
             }
-        }
-
-        // Diálogo de configuración de modelos
-        if (isSettingsOpen) {
-            ModelSettingsDialog(
-                models = availableModels,
-                selectedModel = selectedModel,
-                downloadingModelId = downloadingModelId,
-                downloadProgress = downloadProgress,
-                downloadMessage = downloadMessage,
-                isModelDownloaded = { model -> viewModel.llmManager.isModelDownloaded(model) },
-                onSelectModel = { model -> viewModel.selectModel(model) },
-                onDownloadModel = { model -> viewModel.downloadModel(model) },
-                onDeleteModel = { model -> viewModel.deleteModel(model) },
-                onImportLocalFile = { uri, name -> viewModel.importLocalModel(uri, name) },
-                onRefreshCatalog = { viewModel.loadCatalogAndCheckModel() },
-                onDismissRequest = { viewModel.closeSettings() }
-            )
         }
     }
 }
@@ -189,6 +212,18 @@ fun ModelDownloadLayout(
                             )
                         )
                     }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            } else {
+                IconButton(
+                    onClick = onOpenProfile,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountCircle,
+                        contentDescription = "Iniciar sesión / Perfil",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
             }
@@ -244,26 +279,54 @@ fun ModelDownloadLayout(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Text(
                         text = targetModel.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = targetModel.formattedSize,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Text(
+                            text = targetModel.formattedSize,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = targetModel.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                ) {
+                    Text(
+                        text = "RAM recomendada: ${targetModel.recommendedRamMb} MB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
 
@@ -295,16 +358,22 @@ fun ModelDownloadLayout(
                 textAlign = TextAlign.Center
             )
         } else {
+            val shortName = targetModel.name.split(" (").firstOrNull() ?: targetModel.name
             Button(
                 onClick = { onDownloadClick(targetModel) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp)
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Default.CloudDownload, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Descargar ${targetModel.name}")
+                Text(
+                    text = "Descargar $shortName (${targetModel.formattedSize})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -326,15 +395,17 @@ fun ModelDownloadLayout(
 @Composable
 fun IdleGeneratorLayout(
     state: GeneratorState.Idle,
+    notesText: String,
+    deckName: String,
     activeModel: AIModelInfo?,
     userSession: UserSession? = null,
     onOpenProfile: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    onNotesChanged: (String) -> Unit,
+    onDeckNameChanged: (String) -> Unit,
     onGenerateClick: (String, String) -> Unit,
-    onDocumentSelected: (Uri, (String) -> Unit) -> Unit
+    onDocumentSelected: (Uri, () -> Unit) -> Unit
 ) {
-    var notesText by remember { mutableStateOf(state.notesInput) }
-    var deckName by remember { mutableStateOf(state.deckName) }
 
     Column(
         modifier = Modifier
@@ -388,6 +459,18 @@ fun IdleGeneratorLayout(
                                     )
                                 )
                             }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    } else {
+                        IconButton(
+                            onClick = onOpenProfile,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = "Iniciar sesión / Perfil",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                     }
@@ -445,9 +528,11 @@ fun IdleGeneratorLayout(
 
             OutlinedTextField(
                 value = deckName,
-                onValueChange = { deckName = it },
+                onValueChange = onDeckNameChanged,
                 label = { Text("Nombre del Mazo") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("deck_name_field"),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
@@ -472,8 +557,7 @@ fun IdleGeneratorLayout(
                 ) { uri: Uri? ->
                     uri?.let {
                         isParsing = true
-                        onDocumentSelected(it) { extractedText ->
-                            notesText = extractedText
+                        onDocumentSelected(it) {
                             isParsing = false
                         }
                     }
@@ -506,16 +590,17 @@ fun IdleGeneratorLayout(
 
             OutlinedTextField(
                 value = notesText,
-                onValueChange = { notesText = it },
+                onValueChange = onNotesChanged,
                 placeholder = { Text("Pega tus apuntes aquí o carga un archivo PDF/TXT...") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp),
+                    .height(260.dp)
+                    .testTag("notes_input_field"),
                 shape = RoundedCornerShape(12.dp),
                 maxLines = 15,
                 trailingIcon = {
                     if (notesText.isNotEmpty()) {
-                        IconButton(onClick = { notesText = "" }) {
+                        IconButton(onClick = { onNotesChanged("") }) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = "Limpiar texto",
@@ -561,7 +646,10 @@ fun IdleGeneratorLayout(
  * 3. PANTALLA DE CARGA REACTIVA Y PREVENCIÓN LMK
  */
 @Composable
-fun GeneratingLayout(state: GeneratorState.Generating) {
+fun GeneratingLayout(
+    state: GeneratorState.Generating,
+    onCancelClick: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -580,7 +668,7 @@ fun GeneratingLayout(state: GeneratorState.Generating) {
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             LinearProgressIndicator(
                 progress = { state.progress },
                 modifier = Modifier
@@ -590,9 +678,9 @@ fun GeneratingLayout(state: GeneratorState.Generating) {
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
-            
+
             Spacer(modifier = Modifier.height(8.dp))
-            
+
             Text(
                 text = state.subtaskDescription,
                 style = MaterialTheme.typography.bodyMedium,
@@ -600,6 +688,22 @@ fun GeneratingLayout(state: GeneratorState.Generating) {
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
+
+            state.warningMessage?.let { warning ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            TextButton(onClick = onCancelClick) {
+                Text("Cancelar generación", color = MaterialTheme.colorScheme.error)
+            }
         }
 
         Card(
@@ -654,6 +758,7 @@ fun GeneratingLayout(state: GeneratorState.Generating) {
 @Composable
 fun SuccessLayout(
     state: GeneratorState.Success,
+    onShareFile: (java.io.File) -> Unit = {},
     onNewDeckClick: () -> Unit
 ) {
     Column(
@@ -683,8 +788,22 @@ fun SuccessLayout(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(32.dp))
-        Button(
+        Spacer(modifier = Modifier.height(28.dp))
+        state.exportedFile?.let { file ->
+            Button(
+                onClick = { onShareFile(file) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Compartir / Abrir en Anki")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+        OutlinedButton(
             onClick = onNewDeckClick,
             modifier = Modifier
                 .fillMaxWidth()

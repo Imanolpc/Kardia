@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "imanolpc.kardia"
-    compileSdk = 35
+    compileSdk = 36
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
     val keystoreProperties = Properties()
@@ -32,31 +32,42 @@ android {
     defaultConfig {
         applicationId = "imanolpc.kardia"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
 
-        // Configuración dinámica de AdMob para producción / depuración
-        val admobAppId = (project.findProperty("ADMOB_RELEASE_APP_ID") as? String)
-            ?: "ca-app-pub-3940256099942544~3347511713"
-        val admobBannerId = (project.findProperty("ADMOB_RELEASE_BANNER_ID") as? String)
-            ?: "ca-app-pub-3940256099942544/6300978111"
-
-        manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
-        buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
+        // Configuración por defecto de AdMob (IDs oficiales de prueba de Google)
+        manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-3940256099942544~3347511713"
+        buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
     }
 
     buildTypes {
+        debug {
+            // En depuración siempre usamos IDs de prueba para evitar infracciones de tráfico no válido
+            manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
+        }
         release {
+            val admobAppId = (project.findProperty("ADMOB_RELEASE_APP_ID") as? String)
+                ?: "ca-app-pub-3940256099942544~3347511713"
+            val admobBannerId = (project.findProperty("ADMOB_RELEASE_BANNER_ID") as? String)
+                ?: "ca-app-pub-3940256099942544/6300978111"
+
+            manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
+
             isMinifyEnabled = true
             isShrinkResources = true
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
+            }
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -66,7 +77,10 @@ android {
     }
     lint {
         abortOnError = false
-        checkReleaseBuilds = false
+        disable += "DirectSystemCurrentTimeMillisUsage"
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -106,8 +120,8 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
-    // LiteRT-LM (MediaPipe GenAI SDK)
-    implementation("com.google.mediapipe:tasks-genai:0.10.27")
+    // LiteRT-LM (Google AI Edge On-Device LLM Runtime)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
 
     // AnkiDroid API for direct injection (JitPack)
     implementation("com.github.ankidroid:Anki-Android:api-v1.1.0")
@@ -128,12 +142,16 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
-    // Google Mobile Ads (AdMob)
+    // Google Mobile Ads (AdMob) + UMP Consent SDK (GDPR)
     implementation("com.google.android.gms:play-services-ads:23.6.0")
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
 
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.1.5")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.02.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")

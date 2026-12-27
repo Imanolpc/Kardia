@@ -18,8 +18,8 @@ class ModelCatalogRepository(private val context: Context) {
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    // URL del catálogo en GitHub (se puede actualizar el JSON en el repo sin tocar la APK)
-    private val remoteCatalogUrl = "https://raw.githubusercontent.com/Imanolpc/Kardia/main/models.json"
+    // URL del catálogo propio e independiente en GitHub (Imanolpc/Kardia-Models)
+    private val remoteCatalogUrl = "https://raw.githubusercontent.com/Imanolpc/Kardia-Models/main/models.json"
 
     private val KEY_SELECTED_MODEL_ID = "selected_model_id"
     private val KEY_CACHED_CATALOG = "cached_catalog_json"
@@ -71,7 +71,7 @@ class ModelCatalogRepository(private val context: Context) {
         // 3. Detectar modelos locales adicionales presentes en la carpeta llm/
         if (llmDirectory.exists() && llmDirectory.isDirectory) {
             val localFiles = llmDirectory.listFiles { file ->
-                file.isFile && (file.name.endsWith(".bin") || file.name.endsWith(".task"))
+                file.isFile && file.name.endsWith(".litertlm", ignoreCase = true)
             } ?: emptyArray()
 
             for (file in localFiles) {
@@ -107,27 +107,32 @@ class ModelCatalogRepository(private val context: Context) {
         }
     }
 
-    private fun parseModelsJson(jsonString: String): List<AIModelInfo> {
-        val result = mutableListOf<AIModelInfo>()
-        try {
-            val array = JSONArray(jsonString)
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                result.add(
-                    AIModelInfo(
-                        id = obj.getString("id"),
-                        name = obj.getString("name"),
-                        description = obj.optString("description", ""),
-                        filename = obj.getString("filename"),
-                        downloadUrl = obj.getString("downloadUrl"),
-                        sizeBytes = obj.optLong("sizeBytes", 0L),
-                        recommendedRamMb = obj.optInt("recommendedRamMb", 4096)
+    companion object {
+        internal fun parseModelsJson(jsonString: String): List<AIModelInfo> {
+            val result = mutableListOf<AIModelInfo>()
+            try {
+                val array = JSONArray(jsonString)
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val filename = obj.getString("filename")
+                    // Filtrar formatos heredados (.bin/.task) incompatibles con LiteRT-LM
+                    if (!filename.endsWith(".litertlm", ignoreCase = true)) continue
+                    result.add(
+                        AIModelInfo(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            description = obj.optString("description", ""),
+                            filename = filename,
+                            downloadUrl = obj.getString("downloadUrl"),
+                            sizeBytes = obj.optLong("sizeBytes", 0L),
+                            recommendedRamMb = obj.optInt("recommendedRamMb", 4096)
+                        )
                     )
-                )
+                }
+            } catch (e: Exception) {
+                // Ignorar errores de formato JSON
             }
-        } catch (e: Exception) {
-            // Ignorar errores de formato JSON
+            return result
         }
-        return result
     }
 }

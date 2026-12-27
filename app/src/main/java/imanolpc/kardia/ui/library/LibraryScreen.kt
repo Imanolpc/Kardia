@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 
 import androidx.compose.foundation.shape.CircleShape
 import imanolpc.kardia.core.auth.UserSession
+import imanolpc.kardia.core.util.ShareHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +102,18 @@ fun LibraryScreen(
                                 )
                             )
                         }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                } else {
+                    IconButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = "Iniciar sesión / Perfil",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                 }
@@ -239,10 +252,12 @@ fun LibraryScreen(
                         onDelete = { deleteDeckTarget = item },
                         onExport = {
                             viewModel.exportDeck(item.deck.id) { result ->
-                                if (result.isSuccess) {
-                                    Toast.makeText(context, "Exportado a: ${result.getOrNull()?.name}", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "Error: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                                result.onSuccess { file ->
+                                    ShareHelper.shareApkgFile(context, file).onFailure { err ->
+                                        Toast.makeText(context, "Exportado en ${file.name}, pero no se pudo compartir: ${err.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }.onFailure { err ->
+                                    Toast.makeText(context, "Error: ${err.message}", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }

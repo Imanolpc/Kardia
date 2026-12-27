@@ -24,6 +24,7 @@ import imanolpc.kardia.core.anki.DraftCard
 fun FlashcardDraftEditorScreen(
     deckName: String,
     drafts: List<DraftCard>,
+    warningMessage: String? = null,
     isAnkiDroidAvailable: Boolean,
     onSaveToKardia: (List<DraftCard>) -> Unit,
     onSaveToCollection: (List<DraftCard>) -> Unit,
@@ -97,6 +98,14 @@ fun FlashcardDraftEditorScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (!warningMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = warningMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
 

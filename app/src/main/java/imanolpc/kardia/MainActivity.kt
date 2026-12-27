@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import com.google.firebase.FirebaseApp
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import imanolpc.kardia.core.ads.AdMobManager
+import imanolpc.kardia.core.ads.ConsentManager
 import imanolpc.kardia.ui.navigation.MainAppNavigation
 import imanolpc.kardia.ui.theme.KardiaTheme
 
@@ -21,7 +22,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         FirebaseApp.initializeApp(applicationContext)
         PDFBoxResourceLoader.init(applicationContext)
-        AdMobManager.initialize(applicationContext)
+
+        if (ConsentManager.canRequestAds(this)) {
+            AdMobManager.initialize(applicationContext)
+        }
+        ConsentManager.gatherConsent(this) { canRequest ->
+            if (canRequest) {
+                AdMobManager.initialize(applicationContext)
+            }
+        }
+
         setContent {
             KardiaTheme {
                 Surface(

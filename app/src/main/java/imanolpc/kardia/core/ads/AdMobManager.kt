@@ -7,28 +7,30 @@ import com.google.android.gms.ads.RequestConfiguration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Administrador global de Google Mobile Ads (AdMob).
- * Garantiza inicialización en hilo secundario y manejo a prueba de fallos offline.
+ * Garantiza inicialización única en hilo secundario, respeto al consentimiento UMP
+ * y manejo a prueba de fallos offline.
  */
 object AdMobManager {
     private const val TAG = "KardiaAdMob"
+
+    private val isInitializeCalled = AtomicBoolean(false)
 
     @Volatile
     private var isInitialized = false
 
     /**
-     * Inicializa el SDK de AdMob de forma asíncrona para evitar cualquier bloqueo del hilo principal (UI).
+     * Inicializa el SDK de AdMob de forma asíncrona y segura (idempotente).
      */
     fun initialize(context: Context) {
-        if (isInitialized) return
+        if (isInitializeCalled.getAndSet(true)) return
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Habilita configuración de pruebas si es necesario
-                val configuration = RequestConfiguration.Builder()
-                    .build()
+                val configuration = RequestConfiguration.Builder().build()
                 MobileAds.setRequestConfiguration(configuration)
 
                 MobileAds.initialize(context.applicationContext) { status ->
@@ -36,6 +38,7 @@ object AdMobManager {
                     Log.d(TAG, "AdMob inicializado correctamente: ${status.adapterStatusMap}")
                 }
             } catch (e: Exception) {
+                isInitializeCalled.set(false)
                 Log.e(TAG, "Error inicializando AdMob (tolerante a fallos offline)", e)
             }
         }

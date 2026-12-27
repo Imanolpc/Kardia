@@ -1,11 +1,13 @@
 package imanolpc.kardia.core.auth
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import imanolpc.kardia.R
@@ -15,11 +17,10 @@ object GoogleAuthHelper {
     suspend fun getGoogleIdToken(context: Context): Result<String> {
         val credentialManager = CredentialManager.create(context)
 
-        // Obtener el Web Client ID generado por google-services
+        // Referencia directa al recurso generado por google-services para evitar que shrinkResources lo elimine
         val webClientId = try {
-            val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-            if (resId != 0) context.getString(resId) else ""
-        } catch (e: Exception) {
+            context.getString(R.string.default_web_client_id)
+        } catch (e: Resources.NotFoundException) {
             ""
         }
 
@@ -51,6 +52,8 @@ object GoogleAuthHelper {
             }
         } catch (e: GetCredentialCancellationException) {
             Result.failure(Exception("Inicio de sesión con Google cancelado."))
+        } catch (e: NoCredentialException) {
+            Result.failure(Exception("No hay cuentas de Google disponibles en este dispositivo. Añade una cuenta en Ajustes o inicia sesión con correo."))
         } catch (e: GetCredentialException) {
             Result.failure(Exception("Error al conectar con Google: ${e.message}"))
         } catch (e: Exception) {

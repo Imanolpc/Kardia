@@ -36,6 +36,7 @@ import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
 import imanolpc.kardia.core.ads.AdConfig
+import imanolpc.kardia.core.ads.ConsentManager
 
 /**
  * Composable que renderiza un anuncio tipo Banner de Google AdMob.
@@ -51,6 +52,9 @@ fun BannerAdView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isAdLoaded by remember { mutableStateOf(false) }
+    val canRequestAds = remember(context) { ConsentManager.canRequestAds(context) }
+
+    if (!canRequestAds) return
 
     val adView = remember {
         AdView(context).apply {

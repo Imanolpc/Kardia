@@ -11,17 +11,17 @@ object DocumentParser {
 
     /**
      * Extrae texto de una URI seleccionada (admite PDF y TXT).
+     * Devuelve Result para no mezclar mensajes de error con los apuntes del usuario.
      */
-    fun extractTextFromUri(context: Context, uri: Uri): String {
+    fun extractTextFromUri(context: Context, uri: Uri): Result<String> {
         val contentResolver = context.contentResolver
         val type = contentResolver.getType(uri) ?: ""
-        
-        // Obtener el nombre del archivo si es posible
+
         var fileName = ""
         contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (nameIndex != -1 && cursor.moveToFirst()) {
-                fileName = cursor.getString(nameIndex).lowercase()
+                fileName = cursor.getString(nameIndex)?.lowercase() ?: ""
             }
         }
 
@@ -33,42 +33,52 @@ object DocumentParser {
                 extractTextFromTxt(context, uri)
             }
             else -> {
-                // Intentar leer como texto por defecto si es otro formato
                 extractTextFromTxt(context, uri)
             }
         }
     }
 
-    private fun extractTextFromPdf(context: Context, uri: Uri): String {
+    private fun extractTextFromPdf(context: Context, uri: Uri): Result<String> {
         return try {
             context.contentResolver.openInputStream(uri).use { inputStream ->
-                if (inputStream == null) return "Error: No se pudo abrir el archivo PDF."
+                if (inputStream == null) {
+                    return Result.failure(Exception("No se pudo abrir el archivo PDF."))
+                }
                 val document = PDDocument.load(inputStream)
-                val stripper = PDFTextStripper()
-                val text = stripper.getText(document)
-                document.close()
-                text
+                try {
+                    val stripper = PDFTextStripper()
+                    val text = stripper.getText(document).trim()
+                    if (text.isEmpty()) {
+                        Result.failure(Exception("El PDF no contiene texto extraíble (puede ser un documento escaneado)."))
+                    } else {
+                        Result.success(text)
+                    }
+                } finally {
+                    document.close()
+                }
             }
         } catch (e: Exception) {
-            "Error al extraer texto del PDF: ${e.message}"
+            Result.failure(Exception("Error al leer el PDF: ${e.message ?: "formato inválido"}", e))
         }
     }
 
-    private fun extractTextFromTxt(context: Context, uri: Uri): String {
+    private fun extractTextFromTxt(context: Context, uri: Uri): Result<String> {
         return try {
             context.contentResolver.openInputStream(uri).use { inputStream ->
-                if (inputStream == null) return "Error: No se pudo abrir el archivo TXT."
-                val reader = BufferedReader(InputStreamReader(inputStream))
-                val builder = StringBuilder()
-                var line = reader.readLine()
-                while (line != null) {
-                    builder.append(line).append("\n")
-                    line = reader.readLine()
+                if (inputStream == null) {
+                    return Result.failure(Exception("No se pudo abrir el archivo TXT."))
                 }
-                builder.toString()
+                val text = BufferedReader(InputStreamReader(inputStream)).use { reader ->
+                    reader.readText().trim()
+                }
+                if (text.isEmpty()) {
+                    Result.failure(Exception("El archivo está vacío."))
+                } else {
+                    Result.success(text)
+                }
             }
         } catch (e: Exception) {
-            "Error al extraer texto del TXT: ${e.message}"
+            Result.failure(Exception("Error al leer el archivo: ${e.message ?: "error de lectura"}", e))
         }
     }
 }

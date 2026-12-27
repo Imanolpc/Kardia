@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -66,7 +67,31 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
+            // Barra superior para cerrar / saltar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Cerrar",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = onBack) {
+                    Text(
+                        text = "Omitir",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Logo & Marca Kardia AI
             Surface(
@@ -104,7 +129,15 @@ fun AuthScreen(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Text(
+                text = "Inicia sesión opcionalmente para gestionar tu perfil en Kardia. Tus mazos y la IA funcionan 100% en local.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp, start = 8.dp, end = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Selector de Modo (Iniciar Sesión / Registrarse)
             Surface(
@@ -382,7 +415,25 @@ fun AuthScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Botón de Continuar sin cuenta
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "Continuar sin cuenta (Modo Invitado)",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Mensaje de funcionamiento offline
             Row(
@@ -400,7 +451,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Una vez iniciada la sesión, podrás usar Kardia 100% offline.",
+                    text = "Kardia funciona 100% en tu dispositivo y sin conexión. El inicio de sesión es opcional.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center

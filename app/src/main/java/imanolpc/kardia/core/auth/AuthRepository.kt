@@ -87,6 +87,16 @@ class AuthRepository {
         }
     }
 
+    suspend fun deleteAccount(): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val user = auth.currentUser ?: throw Exception("No hay ninguna sesión activa.")
+            user.delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(formatAuthError(e)))
+        }
+    }
+
     fun signOut() {
         auth.signOut()
     }

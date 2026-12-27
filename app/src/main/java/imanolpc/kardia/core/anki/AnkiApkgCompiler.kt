@@ -2,7 +2,6 @@ package imanolpc.kardia.core.anki
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -10,6 +9,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -24,9 +24,214 @@ data class DraftCard(
 class AnkiApkgCompiler(private val context: Context) {
 
     companion object {
-        private const val STATIC_MODEL_ID = 1600000000001L
-        private const val STATIC_DECK_ID = 1600000000002L
+        internal const val STATIC_MODEL_ID = 1600000000001L
+        internal const val STATIC_DECK_ID = 1600000000002L
         private const val ANKI_FIELD_SEPARATOR = "\u001f"
+
+        /**
+         * Genera un hash SHA-256 consistente de 10 caracteres codificados en Base64 URL-safe para notes.guid.
+         */
+        fun generateStableGuid(sourceText: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val hash = digest.digest(sourceText.toByteArray(Charsets.UTF_8))
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash).take(10)
+        }
+
+        /**
+         * Calcula la suma de verificación de Anki (los primeros 4 bytes del hash SHA-1 convertidos a Long de 32 bits).
+         */
+        fun calculateAnkiChecksum(text: String): Long {
+            val digest = MessageDigest.getInstance("SHA-1")
+            val hash = digest.digest(text.toByteArray(Charsets.UTF_8))
+            var value = 0L
+            for (i in 0..3) {
+                value = (value shl 8) or (hash[i].toLong() and 0xFF)
+            }
+            return value
+        }
+
+        internal fun buildConfJson(modelId: Long = STATIC_MODEL_ID): String {
+            return """
+            {
+                "nextPos": 1,
+                "estTimes": true,
+                "activeDecks": [$STATIC_DECK_ID],
+                "sortType": "noteFld",
+                "timeLim": 0,
+                "sortBackwards": false,
+                "collapseTime": 1200,
+                "curDeck": $STATIC_DECK_ID,
+                "newSpread": 0,
+                "addToCur": true,
+                "newBury": true,
+                "curModel": $modelId
+            }
+            """.trimIndent().replace(Regex("\\s+"), "")
+        }
+
+        internal fun buildModelsJson(modelId: Long = STATIC_MODEL_ID, creationTime: Long): String {
+            val qfmt = "{{Front}}"
+            val afmt = "{{Front}}\\n\\n<hr id=answer>\\n\\n{{Back}}\\n\\n{{#Source}}<br><br><details><summary style='font-size:16px;color:#3f51b5;cursor:pointer;'>Origen del texto</summary><div style='font-size:15px;color:gray;text-align:left;padding:8px;background:#f5f5f5;border-radius:4px;'>{{Source}}</div></details>{{/Source}}"
+            val css = ".card { font-family: arial; font-size: 20px; text-align: center; color: black; background-color: white; }"
+
+            return """
+            {
+                "$modelId": {
+                    "id": $modelId,
+                    "name": "Kardia Local AI Model",
+                    "type": 0,
+                    "mod": $creationTime,
+                    "usn": -1,
+                    "sortf": 0,
+                    "did": $STATIC_DECK_ID,
+                    "flds": [
+                        {
+                            "name": "Front",
+                            "media": [],
+                            "rtl": false,
+                            "sticky": false,
+                            "ord": 0,
+                            "font": "Arial",
+                            "size": 20
+                        },
+                        {
+                            "name": "Back",
+                            "media": [],
+                            "rtl": false,
+                            "sticky": false,
+                            "ord": 1,
+                            "font": "Arial",
+                            "size": 20
+                        },
+                        {
+                            "name": "Source",
+                            "media": [],
+                            "rtl": false,
+                            "sticky": false,
+                            "ord": 2,
+                            "font": "Arial",
+                            "size": 15
+                        }
+                    ],
+                    "tmpls": [
+                        {
+                            "name": "Card 1",
+                            "qfmt": "$qfmt",
+                            "afmt": "$afmt",
+                            "did": null,
+                            "ord": 0,
+                            "bafmt": "",
+                            "bqfmt": ""
+                        }
+                    ],
+                    "css": "$css",
+                    "vers": []
+                }
+            }
+            """.trimIndent().replace(Regex("\\n\\s*"), "")
+        }
+
+        internal fun buildDecksJson(deckId: Long = STATIC_DECK_ID, deckName: String, creationTime: Long): String {
+            val safeDeckName = escapeJsonString(deckName)
+            return """
+            {
+                "1": {
+                    "id": 1,
+                    "mod": 0,
+                    "name": "Default",
+                    "usn": -1,
+                    "lrnToday": [0, 0],
+                    "revToday": [0, 0],
+                    "newToday": [0, 0],
+                    "timeToday": [0, 0],
+                    "collapsed": false,
+                    "desc": "",
+                    "dyn": 0,
+                    "conf": 1,
+                    "extendNew": 10,
+                    "extendRev": 50
+                },
+                "$deckId": {
+                    "id": $deckId,
+                    "mod": $creationTime,
+                    "name": "$safeDeckName",
+                    "usn": -1,
+                    "lrnToday": [0, 0],
+                    "revToday": [0, 0],
+                    "newToday": [0, 0],
+                    "timeToday": [0, 0],
+                    "collapsed": false,
+                    "desc": "Mazo autogenerado localmente por Kardia.",
+                    "dyn": 0,
+                    "conf": 1,
+                    "extendNew": 10,
+                    "extendRev": 50
+                }
+            }
+            """.trimIndent().replace(Regex("\\n\\s*"), "")
+        }
+
+        internal fun escapeJsonString(value: String): String {
+            val sb = StringBuilder(value.length + 8)
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> sb.append("\\\\")
+                    '"' -> sb.append("\\\"")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    else -> {
+                        if (ch.code < 0x20) {
+                            sb.append(String.format("\\u%04x", ch.code))
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                }
+            }
+            return sb.toString()
+        }
+
+        internal fun buildDconfJson(creationTime: Long): String {
+            return """
+            {
+                "1": {
+                    "id": 1,
+                    "mod": $creationTime,
+                    "name": "Default",
+                    "usn": -1,
+                    "maxTaken": 60,
+                    "new": {
+                        "delays": [1.0, 10.0],
+                        "ints": [1, 4, 7],
+                        "initialFactor": 2500,
+                        "order": 1,
+                        "bury": false,
+                        "perDay": 20
+                    },
+                    "rev": {
+                        "bury": false,
+                        "ivlFct": 1.0,
+                        "maxIvl": 36500,
+                        "ease4": 1.3,
+                        "fuzz": 0.05,
+                        "perDay": 200,
+                        "minSpace": 1
+                    },
+                    "lapse": {
+                        "delays": [10.0],
+                        "mult": 0.0,
+                        "minInt": 1,
+                        "leechFlds": 8,
+                        "leechAction": 0
+                    },
+                    "dyn": false
+                }
+            }
+            """.trimIndent().replace(Regex("\\n\\s*"), "")
+        }
     }
 
     /**
@@ -66,7 +271,7 @@ class AnkiApkgCompiler(private val context: Context) {
                 INSERT INTO col (id, crt, mod, scm, ver, dty, usn, ls, conf, models, decks, dconf, tags)
                 VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, '{}')
                 """.trimIndent(),
-                arrayOf(
+                arrayOf<Any>(
                     currentTimeSeconds, // crt
                     currentTimeMillis,  // mod
                     currentTimeMillis,  // scm
@@ -83,7 +288,6 @@ class AnkiApkgCompiler(private val context: Context) {
                 val cardId = noteId + 1
                 val guid = generateStableGuid(card.front)
                 val modSeconds = currentTimeSeconds
-                val modMillis = currentTimeMillis
                 val flds = "${card.front}$ANKI_FIELD_SEPARATOR${card.back}$ANKI_FIELD_SEPARATOR${card.sourceText}"
                 val sfld = card.front
                 val csum = calculateAnkiChecksum(card.front)
@@ -95,7 +299,7 @@ class AnkiApkgCompiler(private val context: Context) {
                     INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data)
                     VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')
                     """.trimIndent(),
-                    arrayOf(
+                    arrayOf<Any>(
                         noteId,
                         guid,
                         STATIC_MODEL_ID,
@@ -113,11 +317,11 @@ class AnkiApkgCompiler(private val context: Context) {
                     INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses, left, odue, odid, flags, data)
                     VALUES (?, ?, ?, 0, ?, -1, 0, 0, 0, 0, 2500, 0, 0, 0, 0, 0, 0, '')
                     """.trimIndent(),
-                    arrayOf(
+                    arrayOf<Any>(
                         cardId,
                         noteId,
                         STATIC_DECK_ID,
-                        modMillis
+                        modSeconds
                     )
                 )
             }
@@ -243,193 +447,6 @@ class AnkiApkgCompiler(private val context: Context) {
         db.execSQL("CREATE INDEX f_cards_did ON cards (did)")
         db.execSQL("CREATE INDEX f_notes_mid ON notes (mid)")
         db.execSQL("CREATE INDEX f_notes_sfld ON notes (sfld)")
-    }
-
-    /**
-     * Genera un hash SHA-256 consistente de 10 caracteres codificados en Base64 para notes.guid.
-     */
-    fun generateStableGuid(sourceText: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(sourceText.toByteArray(Charsets.UTF_8))
-        // Reemplazar caracteres no válidos para el guid de Anki si es necesario, o usar Base64 simplificado
-        val base64 = Base64.encodeToString(hash, Base64.NO_PADDING or Base64.NO_WRAP)
-        // Convertimos a un String alfanumérico seguro para el guid (10 caracteres)
-        return base64.replace('+', '-').replace('/', '_').take(10)
-    }
-
-    /**
-     * Calcula la suma de verificación de Anki (los primeros 4 bytes del hash SHA-1 convertidos a Long de 32 bits).
-     */
-    fun calculateAnkiChecksum(text: String): Long {
-        val digest = MessageDigest.getInstance("SHA-1")
-        val hash = digest.digest(text.toByteArray(Charsets.UTF_8))
-        var value = 0L
-        for (i in 0..3) {
-            value = (value shl 8) or (hash[i].toLong() and 0xFF)
-        }
-        return value
-    }
-
-    // --- CONSTRUCCIÓN DE ESTRUCTURAS JSON ESTÁTICAS DE ANKI ---
-
-    private fun buildConfJson(modelId: Long): String {
-        return """
-        {
-            "nextPos": 1,
-            "estTimes": true,
-            "activeDecks": [$STATIC_DECK_ID],
-            "sortType": "noteFld",
-            "timeLim": 0,
-            "sortBackwards": false,
-            "collapseTime": 1200,
-            "curDeck": $STATIC_DECK_ID,
-            "newSpread": 0,
-            "addToCur": true,
-            "newBury": true,
-            "curModel": $modelId
-        }
-        """.trimIndent().replace(Regex("\\s+"), "")
-    }
-
-    private fun buildModelsJson(modelId: Long, creationTime: Long): String {
-        // qfmt: Pregunta (Frontal), afmt: Respuesta (Frontal + Separador + Reverso)
-        val qfmt = "{{Front}}"
-        val afmt = "{{Front}}\\n\\n<hr id=answer>\\n\\n{{Back}}\\n\\n{{#Source}}<br><br><details><summary style='font-size:16px;color:#3f51b5;cursor:pointer;'>Origen del texto</summary><div style='font-size:15px;color:gray;text-align:left;padding:8px;background:#f5f5f5;border-radius:4px;'>{{Source}}</div></details>{{/Source}}"
-        val css = ".card { font-family: arial; font-size: 20px; text-align: center; color: black; background-color: white; }"
-
-        return """
-        {
-            "$modelId": {
-                "id": $modelId,
-                "name": "Kardia Local AI Model",
-                "type": 0,
-                "mod": $creationTime,
-                "usn": -1,
-                "sortf": 0,
-                "did": $STATIC_DECK_ID,
-                "flds": [
-                    {
-                        "name": "Front",
-                        "media": [],
-                        "rtl": false,
-                        "sticky": false,
-                        "ord": 0,
-                        "font": "Arial",
-                        "size": 20
-                    },
-                    {
-                        "name": "Back",
-                        "media": [],
-                        "rtl": false,
-                        "sticky": false,
-                        "ord": 1,
-                        "font": "Arial",
-                        "size": 20
-                    },
-                    {
-                        "name": "Source",
-                        "media": [],
-                        "rtl": false,
-                        "sticky": false,
-                        "ord": 2,
-                        "font": "Arial",
-                        "size": 15
-                    }
-                ],
-                "tmpls": [
-                    {
-                        "name": "Card 1",
-                        "qfmt": "$qfmt",
-                        "afmt": "$afmt",
-                        "did": null,
-                        "ord": 0,
-                        "bafmt": "",
-                        "bqfmt": ""
-                    }
-                ],
-                "css": "$css",
-                "vers": []
-            }
-        }
-        """.trimIndent().replace(Regex("\\n\\s*"), "")
-    }
-
-    private fun buildDecksJson(deckId: Long, deckName: String, creationTime: Long): String {
-        return """
-        {
-            "1": {
-                "id": 1,
-                "mod": 0,
-                "name": "Default",
-                "usn": -1,
-                "lrnToday": [0, 0],
-                "revToday": [0, 0],
-                "newToday": [0, 0],
-                "timeToday": [0, 0],
-                "collapsed": false,
-                "desc": "",
-                "dyn": 0,
-                "conf": 1,
-                "extendNew": 10,
-                "extendRev": 50
-            },
-            "$deckId": {
-                "id": $deckId,
-                "mod": $creationTime,
-                "name": "$deckName",
-                "usn": -1,
-                "lrnToday": [0, 0],
-                "revToday": [0, 0],
-                "newToday": [0, 0],
-                "timeToday": [0, 0],
-                "collapsed": false,
-                "desc": "Mazo autogenerado localmente por Kardia MVP.",
-                "dyn": 0,
-                "conf": 1,
-                "extendNew": 10,
-                "extendRev": 50
-            }
-        }
-        """.trimIndent().replace(Regex("\\n\\s*"), "")
-    }
-
-    private fun buildDconfJson(creationTime: Long): String {
-        return """
-        {
-            "1": {
-                "id": 1,
-                "mod": $creationTime,
-                "name": "Default",
-                "usn": -1,
-                "maxTaken": 60,
-                "new": {
-                    "delays": [1.0, 10.0],
-                    "ints": [1, 4, 7],
-                    "initialFactor": 2500,
-                    "order": 1,
-                    "bury": false,
-                    "perDay": 20
-                },
-                "rev": {
-                    "bury": false,
-                    "ivlFct": 1.0,
-                    "maxIvl": 36500,
-                    "ease4": 1.3,
-                    "fuzz": 0.05,
-                    "perDay": 200,
-                    "minSpace": 1
-                },
-                "lapse": {
-                    "delays": [10.0],
-                    "mult": 0.0,
-                    "minInt": 1,
-                    "leechFlds": 8,
-                    "leechAction": 0
-                },
-                "dyn": false
-            }
-        }
-        """.trimIndent().replace(Regex("\\n\\s*"), "")
     }
 
     /**

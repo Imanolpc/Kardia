@@ -2,9 +2,10 @@ package imanolpc.kardia.ui.generator
 
 import imanolpc.kardia.core.ai.AIModelInfo
 import imanolpc.kardia.core.anki.DraftCard
+import java.io.File
 
 sealed interface GeneratorState {
-    
+
     /**
      * El modelo no existe en local. Requiere descarga OTA o importación.
      */
@@ -29,12 +30,13 @@ sealed interface GeneratorState {
 
     /**
      * Generación de tarjetas activada. LiteRT-LM se carga bajo demanda.
-     * Muestra progreso detallado y estimación.
+     * Muestra progreso detallado y permite cancelación.
      */
     data class Generating(
         val progress: Float = 0f,
         val subtaskDescription: String = "Iniciando motor de IA local...",
-        val partialText: String = ""
+        val partialText: String = "",
+        val warningMessage: String? = null
     ) : GeneratorState
 
     /**
@@ -43,7 +45,8 @@ sealed interface GeneratorState {
      */
     data class Drafting(
         val deckName: String,
-        val drafts: List<DraftCard>
+        val drafts: List<DraftCard>,
+        val warningMessage: String? = null
     ) : GeneratorState
 
     /**
@@ -51,7 +54,8 @@ sealed interface GeneratorState {
      */
     data class Success(
         val message: String,
-        val detail: String
+        val detail: String,
+        val exportedFile: File? = null
     ) : GeneratorState
 
     /**

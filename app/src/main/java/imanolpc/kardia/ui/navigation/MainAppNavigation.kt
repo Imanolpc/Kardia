@@ -48,17 +48,35 @@ fun MainAppNavigation(
 ) {
     val currentUser by authViewModel.currentUser.collectAsState()
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showAuthScreen by remember { mutableStateOf(false) }
+    var accountActionError by remember { mutableStateOf<String?>(null) }
 
-    // Si el usuario no ha iniciado sesión, se bloquea el acceso y se muestra la pantalla de autenticación
-    if (currentUser == null) {
+    // Si el usuario inicia sesión exitosamente mientras la pantalla de login está abierta, cerrarla
+    LaunchedEffect(currentUser) {
+        if (currentUser != null && showAuthScreen) {
+            showAuthScreen = false
+        }
+    }
+
+    // Si se solicita la autenticación opcional
+    if (showAuthScreen) {
         AuthScreen(
             viewModel = authViewModel,
+            onBack = { showAuthScreen = false },
             modifier = modifier
         )
         return
     }
 
-    // Usuario autenticado (funciona tanto online como offline)
+    val onOpenAccount: () -> Unit = {
+        if (currentUser != null) {
+            showProfileDialog = true
+        } else {
+            showAuthScreen = true
+        }
+    }
+
+    // Navegación principal de la aplicación (disponible tanto en modo invitado como con cuenta)
     var currentTab by remember { mutableStateOf(MainTab.GENERATOR) }
     var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.Main) }
     val scope = rememberCoroutineScope()
@@ -120,14 +138,14 @@ fun MainAppNavigation(
                                 GeneratorScreen(
                                     viewModel = generatorViewModel,
                                     userSession = currentUser,
-                                    onOpenProfile = { showProfileDialog = true }
+                                    onOpenProfile = onOpenAccount
                                 )
                             }
                             MainTab.LIBRARY -> {
                                 LibraryScreen(
                                     viewModel = libraryViewModel,
                                     userSession = currentUser,
-                                    onOpenProfile = { showProfileDialog = true },
+                                    onOpenProfile = onOpenAccount,
                                     onOpenSettings = { generatorViewModel.openSettings() },
                                     onOpenDeckDetails = { deckId ->
                                         libraryViewModel.selectDeck(deckId)
@@ -200,7 +218,27 @@ fun MainAppNavigation(
                     showProfileDialog = false
                     authViewModel.signOut()
                 },
+                onDeleteAccount = {
+                    showProfileDialog = false
+                    authViewModel.deleteAccount(
+                        onError = { msg -> accountActionError = msg }
+                    )
+                },
                 onDismissRequest = { showProfileDialog = false }
+            )
+        }
+
+        // Diálogo de error en operaciones de cuenta (ej. borrado que requiere re-login reciente)
+        accountActionError?.let { errorText ->
+            AlertDialog(
+                onDismissRequest = { accountActionError = null },
+                title = { Text("No se pudo completar la acción") },
+                text = { Text(errorText) },
+                confirmButton = {
+                    TextButton(onClick = { accountActionError = null }) {
+                        Text("Entendido")
+                    }
+                }
             )
         }
 

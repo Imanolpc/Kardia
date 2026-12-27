@@ -1,15 +1,12 @@
-# Reglas de ofuscación R8 / Proguard para Kardia
+# Reglas de ofuscación R8 / Proguard para Kardia AI Flashcards
 
-# --- MediaPipe Tasks GenAI & LiteRT (TensorFlow Lite) ---
-# MediaPipe utiliza JNI (Java Native Interface) y reflexión extensivamente para interactuar
-# con las bibliotecas de C++ que ejecutan localmente el modelo Gemma-3.
--keep class com.google.mediapipe.tasks.** { *; }
--keep class com.google.mediapipe.tasks.genai.llminference.** { *; }
--dontwarn com.google.mediapipe.**
+# --- Google AI Edge LiteRT-LM ---
+# LiteRT-LM utiliza JNI (Java Native Interface) para interactuar con el motor C++ de inferencia local.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
 
 # --- PDFBox Android ---
 # La biblioteca de extracción de PDFBox utiliza reflexión interna para leer recursos
-# de fuentes tipográficas, metadatos y codificaciones de texto.
 -keep class com.tom_roush.pdfbox.** { *; }
 -dontwarn com.tom_roush.pdfbox.**
 
@@ -18,8 +15,18 @@
 -keep class com.ichi2.anki.api.** { *; }
 -dontwarn com.ichi2.anki.api.**
 
+# --- Room Database & AndroidX WorkManager ---
+# Evita que R8 elimine constructores instanciados por reflexión durante el arranque
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    <init>();
+}
+-keep class androidx.work.** { *; }
+-keep class androidx.startup.** { *; }
+
 # --- OkHttp y Okio ---
-# Usados para la descarga OTA del modelo Gemma. Evita warnings molestos de compilación.
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
@@ -33,11 +40,6 @@
 # Conservar atributos útiles para debugging en caso de crasheo
 -keepattributes SourceFile,LineNumberTable,Signature,*Annotation*
 
-# --- Google Mobile Ads (AdMob) ---
--keep public class com.google.android.gms.ads.** {
-   public *;
-}
--keep public class com.google.ads.** {
-   public *;
-}
+# --- Google Mobile Ads (AdMob) & UMP Consent ---
 -dontwarn com.google.android.gms.ads.**
+-dontwarn com.google.android.ump.**

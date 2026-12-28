@@ -14,11 +14,27 @@
       },
       "oauth_client": [
         {
+          "client_id": "85691672291-1runb0ikkv06udva79k91iopuo48vld3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "imanolpc.kardia",
+            "certificate_hash": "7cc9a86ec0d04ed60ddbafd20179af714019c409"
+          }
+        },
+        {
           "client_id": "85691672291-30l2afuu729u3f0il1scq3nnr6l104cu.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "imanolpc.kardia",
             "certificate_hash": "27789f005f45547ba9410e1ea3aa7e8b51781726"
+          }
+        },
+        {
+          "client_id": "85691672291-44ksd0nld1sbmg1flua40smfqn44ktvc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "imanolpc.kardia",
+            "certificate_hash": "62276df16b41e78fdd8745be522a230483d87050"
           }
         },
         {

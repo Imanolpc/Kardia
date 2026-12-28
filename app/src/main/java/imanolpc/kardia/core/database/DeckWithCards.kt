@@ -17,5 +17,8 @@ data class DeckWithCardCount(
     @Embedded
     val deck: DeckEntity,
     val cardCount: Int,
-    val dueCount: Int
+    val dueCount: Int,
+    val newCount: Int = 0,
+    val learningCount: Int = 0,
+    val masteredCount: Int = 0
 )

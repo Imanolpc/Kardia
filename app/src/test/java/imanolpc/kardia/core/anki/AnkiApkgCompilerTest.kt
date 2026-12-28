@@ -57,4 +57,36 @@ class AnkiApkgCompilerTest {
         val dconfJson = JSONObject(AnkiApkgCompiler.buildDconfJson(creationTime = nowSec))
         assertTrue(dconfJson.has("1"))
     }
+
+    @Test
+    fun formatFrontAndTagsForAnki_handlesMcqTfAndTopicWithoutBreakingGuidInvariants() {
+        val mcq = DraftCard(
+            id = "1",
+            front = "¿Cuál es el plazo de alzada?",
+            back = "Un mes",
+            cardType = CardType.MCQ,
+            options = listOf("10 días", "Un mes", "3 meses", "1 año"),
+            topic = "Ley 39/2015"
+        )
+        val formattedMcq = AnkiApkgCompiler.formatFrontForAnki(mcq)
+        assertTrue(formattedMcq.contains("A) 10 días"))
+        assertTrue(formattedMcq.contains("B) Un mes"))
+        assertTrue(formattedMcq.contains("<br>"))
+
+        val mcqTags = AnkiApkgCompiler.buildTagsForAnki(mcq)
+        assertTrue(mcqTags.contains("kardia_mcq"))
+        assertTrue(mcqTags.contains("tema_ley_39_2015"))
+
+        val tf = DraftCard(
+            id = "2",
+            front = "El recurso de alzada dura un mes.",
+            back = "Verdadero: Acto expreso",
+            cardType = CardType.TF
+        )
+        assertTrue(AnkiApkgCompiler.formatFrontForAnki(tf).startsWith("[V/F] "))
+        assertTrue(AnkiApkgCompiler.buildTagsForAnki(tf).contains("kardia_tf"))
+
+        // guid must remain stable and 10 chars based on card.front
+        assertEquals(10, AnkiApkgCompiler.generateStableGuid(mcq.front).length)
+    }
 }

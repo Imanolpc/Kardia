@@ -82,8 +82,11 @@ class AnkiDroidConnector(private val context: Context) {
             val maxAttempts = 3
             var delayMs = 500L
 
-            val fields = arrayOf(note.front, note.back, note.sourceText)
-            val tags = note.tags
+            val fields = arrayOf(AnkiApkgCompiler.formatFrontForAnki(note), note.back, note.sourceText)
+            val tags = AnkiApkgCompiler.buildTagsForAnki(note)
+                .split(" ")
+                .filter { it.isNotBlank() }
+                .toSet()
 
             while (!inserted && attempts < maxAttempts) {
                 try {

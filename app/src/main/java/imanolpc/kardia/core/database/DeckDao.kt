@@ -23,7 +23,10 @@ interface DeckDao {
     @Query("""
         SELECT d.*, 
                COUNT(f.id) AS cardCount,
-               SUM(CASE WHEN f.nextReviewDate <= :currentTime THEN 1 ELSE 0 END) AS dueCount
+               COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND f.nextReviewDate <= :currentTime THEN 1 ELSE 0 END), 0) AS dueCount,
+               COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND f.repetitions = 0 THEN 1 ELSE 0 END), 0) AS newCount,
+               COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND f.repetitions > 0 AND f.intervalDays < 7 THEN 1 ELSE 0 END), 0) AS learningCount,
+               COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND f.repetitions > 0 AND f.intervalDays >= 7 THEN 1 ELSE 0 END), 0) AS masteredCount
         FROM decks d
         LEFT JOIN flashcards f ON d.id = f.deckId
         GROUP BY d.id

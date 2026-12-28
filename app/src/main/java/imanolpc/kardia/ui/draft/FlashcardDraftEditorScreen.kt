@@ -5,8 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.SystemUpdateAlt
@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import imanolpc.kardia.core.anki.CardType
 import imanolpc.kardia.core.anki.DraftCard
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +70,7 @@ fun FlashcardDraftEditorScreen(
                 title = { Text("Borrador: $deckName") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -142,15 +144,47 @@ fun FlashcardDraftEditorScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Text(
                                         text = "Tarjeta #${index + 1}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = card.cardType.shortBadge,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (card.topic.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
+                                            Text(
+                                                text = card.topic,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                     if (card.sourceText.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.width(6.dp))
                                         IconButton(
                                             onClick = { activeInfoCardIndex = index },
                                             modifier = Modifier.size(24.dp)
@@ -163,7 +197,6 @@ fun FlashcardDraftEditorScreen(
                                             )
                                         }
                                         if (onRegenerateCard != null) {
-                                            Spacer(modifier = Modifier.width(4.dp))
                                             val isRegenerating = regeneratingCardId == card.id
                                             IconButton(
                                                 onClick = { onRegenerateCard(editableDrafts, card) },
@@ -228,11 +261,39 @@ fun FlashcardDraftEditorScreen(
                                         this[index] = card.copy(back = newBack)
                                     }
                                 },
-                                label = { Text("Reverso (Respuesta)") },
+                                label = { Text(if (card.cardType == CardType.MCQ) "Respuesta correcta" else "Reverso (Respuesta)") },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
                                 maxLines = 6
                             )
+
+                            if (card.cardType == CardType.MCQ && card.options.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Opciones (A/B/C/D)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                card.options.forEachIndexed { optIdx, optText ->
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = optText,
+                                        onValueChange = { updatedOpt ->
+                                            editableDrafts = editableDrafts.toMutableList().apply {
+                                                val newOptions = card.options.toMutableList().apply {
+                                                    this[optIdx] = updatedOpt
+                                                }
+                                                val newBack = if (card.back == optText) updatedOpt else card.back
+                                                this[index] = card.copy(options = newOptions, back = newBack)
+                                            }
+                                        },
+                                        label = { Text("Opción ${'A' + optIdx}") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        singleLine = true
+                                    )
+                                }
+                            }
                         }
                     }
                 }

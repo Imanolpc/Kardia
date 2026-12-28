@@ -7,6 +7,8 @@ import imanolpc.kardia.core.database.DeckEntity
 import imanolpc.kardia.core.database.DeckRepository
 import imanolpc.kardia.core.database.DeckWithCardCount
 import imanolpc.kardia.core.database.DeckWithCards
+import imanolpc.kardia.core.database.FlashcardEntity
+import imanolpc.kardia.core.study.StudyStreakManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,9 +20,13 @@ import java.io.File
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = DeckRepository(application)
+    private val streakManager = StudyStreakManager(application)
 
     val decks: StateFlow<List<DeckWithCardCount>> = repository.getAllDecksWithStats()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _studyStats = MutableStateFlow(streakManager.getStats())
+    val studyStats: StateFlow<StudyStreakManager.StudyStats> = _studyStats.asStateFlow()
 
     private val _selectedDeck = MutableStateFlow<DeckWithCards?>(null)
     val selectedDeck: StateFlow<DeckWithCards?> = _selectedDeck.asStateFlow()
@@ -78,6 +84,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.deleteCard(cardId)
             selectDeck(deckId)
+        }
+    }
+
+    fun refreshStudyStats() {
+        _studyStats.value = streakManager.getStats()
+    }
+
+    fun recordStudyReview() {
+        _studyStats.value = streakManager.recordReview()
+    }
+
+    fun updateCard(card: FlashcardEntity) {
+        viewModelScope.launch {
+            repository.updateCard(card)
+            if (_selectedDeck.value?.deck?.id == card.deckId) {
+                selectDeck(card.deckId)
+            }
         }
     }
 

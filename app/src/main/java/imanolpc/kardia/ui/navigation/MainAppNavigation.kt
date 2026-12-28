@@ -26,6 +26,7 @@ import imanolpc.kardia.ui.generator.GeneratorViewModel
 import imanolpc.kardia.ui.library.LibraryScreen
 import imanolpc.kardia.ui.library.LibraryViewModel
 import imanolpc.kardia.ui.study.DeckDetailScreen
+import imanolpc.kardia.ui.study.StudyMode
 import imanolpc.kardia.ui.study.StudySessionScreen
 import kotlinx.coroutines.launch
 
@@ -37,7 +38,12 @@ enum class MainTab(val title: String, val selectedIcon: ImageVector, val unselec
 sealed interface NavDestination {
     object Main : NavDestination
     data class DeckDetail(val deckId: Long) : NavDestination
-    data class Study(val deckId: Long, val deckName: String, val cards: List<FlashcardEntity>) : NavDestination
+    data class Study(
+        val deckId: Long,
+        val deckName: String,
+        val cards: List<FlashcardEntity>,
+        val studyMode: StudyMode = StudyMode.NORMAL
+    ) : NavDestination
 }
 
 @Composable
@@ -193,14 +199,26 @@ fun MainAppNavigation(
                 DeckDetailScreen(
                     deckWithCards = selectedDeckWithCards,
                     onBack = { currentDestination = NavDestination.Main },
-                    onStartStudy = {
+                    onStartStudy = { filteredCards ->
                         selectedDeckWithCards?.let { deckWithCards ->
-                            scope.launch {
-                                val dueCards = generatorViewModel.deckRepository.getDueCards(deckWithCards.deck.id)
+                            if (filteredCards.isNotEmpty()) {
                                 currentDestination = NavDestination.Study(
                                     deckId = deckWithCards.deck.id,
                                     deckName = deckWithCards.deck.name,
-                                    cards = dueCards
+                                    cards = filteredCards,
+                                    studyMode = StudyMode.NORMAL
+                                )
+                            }
+                        }
+                    },
+                    onStartExam = { examCards ->
+                        selectedDeckWithCards?.let { deckWithCards ->
+                            if (examCards.isNotEmpty()) {
+                                currentDestination = NavDestination.Study(
+                                    deckId = deckWithCards.deck.id,
+                                    deckName = deckWithCards.deck.name,
+                                    cards = examCards,
+                                    studyMode = StudyMode.EXAM
                                 )
                             }
                         }
@@ -218,8 +236,22 @@ fun MainAppNavigation(
                 StudySessionScreen(
                     deckName = dest.deckName,
                     cards = dest.cards,
+                    studyMode = dest.studyMode,
                     onRateCard = { card, rating ->
                         generatorViewModel.deckRepository.processCardReview(card, rating)
+                        libraryViewModel.recordStudyReview()
+                    },
+                    onUpdateCard = { updated ->
+                        generatorViewModel.deckRepository.updateCard(updated)
+                        libraryViewModel.selectDeck(dest.deckId)
+                    },
+                    onRestartWithCards = { subset ->
+                        currentDestination = NavDestination.Study(
+                            deckId = dest.deckId,
+                            deckName = dest.deckName,
+                            cards = subset,
+                            studyMode = StudyMode.NORMAL
+                        )
                     },
                     onFinishStudy = {
                         currentDestination = NavDestination.Main

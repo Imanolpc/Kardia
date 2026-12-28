@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,7 @@ fun GeneratorScreen(
     val notesInput by viewModel.notesInput.collectAsState()
     val deckNameInput by viewModel.deckName.collectAsState()
     val generationDensity by viewModel.generationDensity.collectAsState()
+    val cardMode by viewModel.cardMode.collectAsState()
     val includeCloze by viewModel.includeCloze.collectAsState()
 
     var pendingAnkiImport by remember { mutableStateOf<Pair<String, List<DraftCard>>?>(null) }
@@ -108,6 +110,7 @@ fun GeneratorScreen(
                         deckName = deckNameInput,
                         activeModel = selectedModel,
                         generationDensity = generationDensity,
+                        cardMode = cardMode,
                         includeCloze = includeCloze,
                         userSession = userSession,
                         onOpenProfile = onOpenProfile,
@@ -115,6 +118,7 @@ fun GeneratorScreen(
                         onNotesChanged = { viewModel.onNotesChanged(it) },
                         onDeckNameChanged = { viewModel.onDeckNameChanged(it) },
                         onDensityChanged = { viewModel.setGenerationDensity(it) },
+                        onCardModeChanged = { viewModel.setCardMode(it) },
                         onIncludeClozeChanged = { viewModel.setIncludeCloze(it) },
                         onGenerateClick = { notes, deckName ->
                             viewModel.generateFlashcards(notes, deckName)
@@ -412,6 +416,7 @@ fun IdleGeneratorLayout(
     deckName: String,
     activeModel: AIModelInfo?,
     generationDensity: FlashcardGenerationEngine.GenerationDensity = FlashcardGenerationEngine.GenerationDensity.CONCISE,
+    cardMode: FlashcardGenerationEngine.GenerationCardMode = FlashcardGenerationEngine.GenerationCardMode.QA,
     includeCloze: Boolean = false,
     userSession: UserSession? = null,
     onOpenProfile: () -> Unit = {},
@@ -419,6 +424,7 @@ fun IdleGeneratorLayout(
     onNotesChanged: (String) -> Unit,
     onDeckNameChanged: (String) -> Unit,
     onDensityChanged: (FlashcardGenerationEngine.GenerationDensity) -> Unit = {},
+    onCardModeChanged: (FlashcardGenerationEngine.GenerationCardMode) -> Unit = {},
     onIncludeClozeChanged: (Boolean) -> Unit = {},
     onGenerateClick: (String, String) -> Unit,
     onDocumentSelected: (Uri, () -> Unit) -> Unit
@@ -748,6 +754,35 @@ fun IdleGeneratorLayout(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            Text(
+                text = "Tipo de tarjeta",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlashcardGenerationEngine.GenerationCardMode.values().forEach { mode ->
+                    FilterChip(
+                        selected = cardMode == mode,
+                        onClick = { onCardModeChanged(mode) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -766,17 +801,19 @@ fun IdleGeneratorLayout(
                         }
                     )
                 }
-                FilterChip(
-                    selected = includeCloze,
-                    onClick = { onIncludeClozeChanged(!includeCloze) },
-                    label = {
-                        Text(
-                            text = "Cloze auto",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1
-                        )
-                    }
-                )
+                if (cardMode == FlashcardGenerationEngine.GenerationCardMode.QA) {
+                    FilterChip(
+                        selected = includeCloze,
+                        onClick = { onIncludeClozeChanged(!includeCloze) },
+                        label = {
+                            Text(
+                                text = "Cloze auto",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
             }
 
             state.errorMessage?.let { error ->

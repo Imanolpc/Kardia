@@ -2,6 +2,7 @@ package imanolpc.kardia.core.database
 
 import android.content.Context
 import imanolpc.kardia.core.anki.AnkiApkgCompiler
+import imanolpc.kardia.core.anki.CardType
 import imanolpc.kardia.core.anki.DraftCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +46,16 @@ class DeckRepository(private val context: Context) {
         }
     }
 
+    suspend fun getDueCardsForTopic(deckId: Long, topic: String?): List<FlashcardEntity> = withContext(Dispatchers.IO) {
+        if (topic.isNullOrBlank()) {
+            return@withContext getDueCards(deckId)
+        }
+        val allInTopic = flashcardDao.getCardsForDeck(deckId).filter { it.topic == topic }
+        val now = System.currentTimeMillis()
+        val dueInTopic = allInTopic.filter { it.nextReviewDate <= now }
+        if (dueInTopic.isNotEmpty()) dueInTopic else allInTopic
+    }
+
     suspend fun saveDeckWithDraftCards(deckName: String, drafts: List<DraftCard>): Long = withContext(Dispatchers.IO) {
         val deck = DeckEntity(
             name = deckName,
@@ -59,7 +70,10 @@ class DeckRepository(private val context: Context) {
                 front = draft.front,
                 back = draft.back,
                 sourceContext = draft.sourceText,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                cardType = draft.cardType.name,
+                optionsJson = CardType.encodeOptionsJson(draft.options),
+                topic = draft.topic
             )
         }
 
@@ -154,7 +168,10 @@ class DeckRepository(private val context: Context) {
                     id = it.id.toString(),
                     front = it.front,
                     back = it.back,
-                    sourceText = it.sourceContext
+                    sourceText = it.sourceContext,
+                    cardType = it.parsedCardType(),
+                    options = it.parsedOptions(),
+                    topic = it.topic
                 )
             }
 

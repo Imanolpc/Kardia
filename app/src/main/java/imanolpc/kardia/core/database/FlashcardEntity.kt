@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import imanolpc.kardia.core.anki.CardType
 
 @Entity(
     tableName = "flashcards",
@@ -28,5 +29,11 @@ data class FlashcardEntity(
     val intervalDays: Int = 1,
     val easeFactor: Float = 2.5f,
     val nextReviewDate: Long = System.currentTimeMillis(),
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val cardType: String = CardType.QA.name,
+    val optionsJson: String = "",
+    val topic: String = ""
+) {
+    fun parsedCardType(): CardType = CardType.fromName(cardType)
+    fun parsedOptions(): List<String> = CardType.decodeOptionsJson(optionsJson)
+}

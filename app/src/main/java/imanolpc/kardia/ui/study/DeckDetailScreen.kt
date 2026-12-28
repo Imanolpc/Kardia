@@ -2,19 +2,21 @@ package imanolpc.kardia.ui.study
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import imanolpc.kardia.core.anki.CardType
 import imanolpc.kardia.core.database.DeckWithCards
 import imanolpc.kardia.core.database.FlashcardEntity
 
@@ -23,7 +25,8 @@ import imanolpc.kardia.core.database.FlashcardEntity
 fun DeckDetailScreen(
     deckWithCards: DeckWithCards?,
     onBack: () -> Unit,
-    onStartStudy: () -> Unit,
+    onStartStudy: (List<FlashcardEntity>) -> Unit,
+    onStartExam: (List<FlashcardEntity>) -> Unit = {},
     onAddCard: (String, String) -> Unit,
     onDeleteCard: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -36,6 +39,15 @@ fun DeckDetailScreen(
     }
 
     var showAddCardDialog by remember { mutableStateOf(false) }
+    var selectedTopic by remember(deckWithCards.deck.id) { mutableStateOf<String?>(null) }
+
+    val topics = remember(deckWithCards.cards) {
+        deckWithCards.cards.map { it.topic }.filter { it.isNotBlank() }.distinct()
+    }
+    val filteredCards = remember(deckWithCards.cards, selectedTopic) {
+        if (selectedTopic == null) deckWithCards.cards
+        else deckWithCards.cards.filter { it.topic == selectedTopic }
+    }
 
     Scaffold(
         topBar = {
@@ -44,10 +56,12 @@ fun DeckDetailScreen(
                     Column {
                         Text(
                             text = deckWithCards.deck.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${deckWithCards.cards.size} tarjetas",
+                            text = "${filteredCards.size} de ${deckWithCards.cards.size} tarjetas",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -55,20 +69,7 @@ fun DeckDetailScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
-                    }
-                },
-                actions = {
-                    if (deckWithCards.cards.isNotEmpty()) {
-                        FilledTonalButton(
-                            onClick = onStartStudy,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Estudiar")
-                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -92,6 +93,70 @@ fun DeckDetailScreen(
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp)
         ) {
+            if (filteredCards.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onStartStudy(filteredCards) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Estudiar", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val prioritized = filteredCards.sortedByDescending {
+                                it.parsedCardType() == CardType.MCQ || it.parsedCardType() == CardType.TF
+                            }.shuffled().take(20)
+                            onStartExam(prioritized)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Simulacro", maxLines = 1)
+                    }
+                }
+            }
+
+            if (topics.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedTopic == null,
+                            onClick = { selectedTopic = null },
+                            label = { Text("Todos", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    items(topics) { topic ->
+                        FilterChip(
+                            selected = selectedTopic == topic,
+                            onClick = { selectedTopic = if (selectedTopic == topic) null else topic },
+                            label = {
+                                Text(
+                                    text = topic,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
             if (deckWithCards.cards.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -118,9 +183,9 @@ fun DeckDetailScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    contentPadding = PaddingValues(vertical = 10.dp)
                 ) {
-                    items(deckWithCards.cards, key = { it.id }) { card ->
+                    items(filteredCards, key = { it.id }) { card ->
                         CardDetailItem(
                             card = card,
                             onDelete = { onDeleteCard(card.id) }
@@ -183,6 +248,9 @@ fun CardDetailItem(
     card: FlashcardEntity,
     onDelete: () -> Unit
 ) {
+    val type = card.parsedCardType()
+    val options = card.parsedOptions()
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -200,11 +268,43 @@ fun CardDetailItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Q: ${card.front}",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    if (type != CardType.QA) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = type.shortBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (card.topic.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = card.topic,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier.size(28.dp)
@@ -216,6 +316,19 @@ fun CardDetailItem(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+
+            Text(
+                text = card.front,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+            )
+
+            if (type == CardType.MCQ && options.isNotEmpty()) {
+                Text(
+                    text = options.mapIndexed { i, opt -> "${'A' + i}) $opt" }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Surface(
@@ -234,3 +347,4 @@ fun CardDetailItem(
         }
     }
 }
+

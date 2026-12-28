@@ -18,7 +18,10 @@ data class DraftCard(
     val front: String,
     val back: String,
     val sourceText: String = "",
-    val tags: Set<String> = emptySet()
+    val tags: Set<String> = emptySet(),
+    val cardType: CardType = CardType.QA,
+    val options: List<String> = emptyList(),
+    val topic: String = ""
 )
 
 class AnkiApkgCompiler(private val context: Context) {
@@ -48,6 +51,39 @@ class AnkiApkgCompiler(private val context: Context) {
                 value = (value shl 8) or (hash[i].toLong() and 0xFF)
             }
             return value
+        }
+
+        fun formatFrontForAnki(card: DraftCard): String {
+            return when {
+                card.cardType == CardType.MCQ && card.options.isNotEmpty() -> {
+                    val formattedOptions = card.options.mapIndexed { i, opt ->
+                        "${'A' + i}) $opt"
+                    }.joinToString("<br>")
+                    "${card.front}<br><br>$formattedOptions"
+                }
+                card.cardType == CardType.TF && !card.front.startsWith("[V/F]", ignoreCase = true) -> {
+                    "[V/F] ${card.front}"
+                }
+                else -> card.front
+            }
+        }
+
+        fun buildTagsForAnki(card: DraftCard): String {
+            val allTags = linkedSetOf<String>()
+            card.tags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { allTags.add(it) }
+            if (card.cardType.ankiTag.isNotEmpty()) {
+                allTags.add(card.cardType.ankiTag)
+            }
+            if (card.topic.isNotBlank()) {
+                val sanitizedTopic = card.topic.lowercase()
+                    .replace(Regex("[^a-z0-9áéíóúñ]+"), "_")
+                    .trim('_')
+                    .take(32)
+                if (sanitizedTopic.isNotEmpty()) {
+                    allTags.add("tema_$sanitizedTopic")
+                }
+            }
+            return allTags.joinToString(" ")
         }
 
         internal fun buildConfJson(modelId: Long = STATIC_MODEL_ID): String {
@@ -288,10 +324,11 @@ class AnkiApkgCompiler(private val context: Context) {
                 val cardId = noteId + 1
                 val guid = generateStableGuid(card.front)
                 val modSeconds = currentTimeSeconds
-                val flds = "${card.front}$ANKI_FIELD_SEPARATOR${card.back}$ANKI_FIELD_SEPARATOR${card.sourceText}"
-                val sfld = card.front
-                val csum = calculateAnkiChecksum(card.front)
-                val tagsStr = card.tags.joinToString(" ")
+                val exportFront = formatFrontForAnki(card)
+                val flds = "$exportFront$ANKI_FIELD_SEPARATOR${card.back}$ANKI_FIELD_SEPARATOR${card.sourceText}"
+                val sfld = exportFront
+                val csum = calculateAnkiChecksum(exportFront)
+                val tagsStr = buildTagsForAnki(card)
 
                 // Insertar nota
                 db.execSQL(

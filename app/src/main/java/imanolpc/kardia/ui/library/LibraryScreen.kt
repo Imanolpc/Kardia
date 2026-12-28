@@ -43,6 +43,11 @@ fun LibraryScreen(
     val context = LocalContext.current
     val decks by viewModel.decks.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val studyStats by viewModel.studyStats.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshStudyStats()
+    }
 
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var renameDeckTarget by remember { mutableStateOf<DeckWithCardCount?>(null) }
@@ -155,6 +160,33 @@ fun LibraryScreen(
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Nuevo")
+            }
+        }
+
+        if (studyStats.currentStreak > 0 || studyStats.todayReviewedCount > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Racha: ${studyStats.currentStreak} día(s) · ${studyStats.todayReviewedCount} repasos hoy",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         }
 
@@ -499,6 +531,27 @@ fun DeckCardItem(
                         )
                     }
                 }
+            }
+
+            if (deckWithStats.cardCount > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val masteredRatio = (deckWithStats.masteredCount.toFloat() / deckWithStats.cardCount.toFloat())
+                    .coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { masteredRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = Color(0xFF10B981),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${deckWithStats.newCount} nuevas · ${deckWithStats.learningCount} en curso · ${deckWithStats.masteredCount} dominadas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

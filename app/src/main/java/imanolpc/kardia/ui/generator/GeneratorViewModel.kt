@@ -65,6 +65,9 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     private val _generationDensity = MutableStateFlow(FlashcardGenerationEngine.GenerationDensity.CONCISE)
     val generationDensity: StateFlow<FlashcardGenerationEngine.GenerationDensity> = _generationDensity.asStateFlow()
 
+    private val _cardMode = MutableStateFlow(FlashcardGenerationEngine.GenerationCardMode.QA)
+    val cardMode: StateFlow<FlashcardGenerationEngine.GenerationCardMode> = _cardMode.asStateFlow()
+
     private val _includeCloze = MutableStateFlow(false)
     val includeCloze: StateFlow<Boolean> = _includeCloze.asStateFlow()
 
@@ -94,6 +97,10 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setGenerationDensity(density: FlashcardGenerationEngine.GenerationDensity) {
         _generationDensity.value = density
+    }
+
+    fun setCardMode(mode: FlashcardGenerationEngine.GenerationCardMode) {
+        _cardMode.value = mode
     }
 
     fun setIncludeCloze(enabled: Boolean) {
@@ -399,27 +406,31 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                 } else null
 
                 val density = _generationDensity.value
+                val cardMode = _cardMode.value
                 val allowCloze = _includeCloze.value
-                val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction(density)
 
                 for ((chunkIndex, chunk) in chunks.withIndex()) {
+                    val chunkCardType = FlashcardGenerationEngine.resolveChunkCardType(cardMode, chunkIndex)
+                    val maxTokens = FlashcardGenerationEngine.recommendedMaxOutputTokens(density, chunkCardType)
+                    val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction(density, chunkCardType)
+
                     val progressVal = 0.15f + (chunkIndex.toFloat() / totalChunks) * 0.75f
                     _uiState.value = GeneratorState.Generating(
                         progress = progressVal,
-                        subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks...",
+                        subtaskDescription = "Sección ${chunkIndex + 1}/$totalChunks · ${chunkCardType.shortBadge}...",
                         partialText = "",
                         cardsGeneratedCount = allDrafts.size,
                         warningMessage = truncationNotice
                     )
 
-                    val userPrompt = FlashcardGenerationEngine.buildUserPrompt(chunk, density)
+                    val userPrompt = FlashcardGenerationEngine.buildUserPrompt(chunk, density, chunkCardType)
                     val responseBuilder = StringBuilder()
                     var lastEmitMs = 0L
 
                     llmManager.generateFlashcardsStream(
                         systemInstruction = systemInstruction,
                         userPrompt = userPrompt,
-                        maxOutputTokens = density.maxOutputTokens
+                        maxOutputTokens = maxTokens
                     ).collect { status ->
                         when (status) {
                             is LocalLLMManager.InferenceStatus.Token -> {
@@ -430,7 +441,7 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                                     val preview = FlashcardGenerationEngine.stripThinkingBlocks(responseBuilder.toString())
                                     _uiState.value = GeneratorState.Generating(
                                         progress = progressVal,
-                                        subtaskDescription = "Procesando sección ${chunkIndex + 1} de $totalChunks...",
+                                        subtaskDescription = "Sección ${chunkIndex + 1}/$totalChunks · ${chunkCardType.shortBadge}...",
                                         partialText = preview,
                                         cardsGeneratedCount = allDrafts.size,
                                         warningMessage = truncationNotice
@@ -438,7 +449,7 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                                 }
                             }
                             is LocalLLMManager.InferenceStatus.Completed -> {
-                                Log.d("KardiaAI", "Sección ${chunkIndex + 1}/$totalChunks completada:\n$responseBuilder")
+                                Log.d("KardiaAI", "Sección ${chunkIndex + 1}/$totalChunks (${chunkCardType.name}) completada:\n$responseBuilder")
                             }
                             is LocalLLMManager.InferenceStatus.Error -> {
                                 val msg = status.exception.message ?: "Error de inferencia desconocido"
@@ -452,7 +463,8 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     val cards = FlashcardGenerationEngine.parseFlashcardsForChunk(
                         rawOutput = responseBuilder.toString(),
                         sourceParagraph = chunk,
-                        allowClozeComplement = allowCloze
+                        allowClozeComplement = (chunkCardType == imanolpc.kardia.core.anki.CardType.QA && allowCloze),
+                        cardType = chunkCardType
                     )
                     allDrafts.addAll(cards)
                     _uiState.value = GeneratorState.Generating(
@@ -535,19 +547,25 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
+                val targetType = targetCard.cardType
                 val systemInstruction = FlashcardGenerationEngine.buildSystemInstruction(
-                    FlashcardGenerationEngine.GenerationDensity.CONCISE
+                    FlashcardGenerationEngine.GenerationDensity.CONCISE,
+                    targetType
                 )
                 val userPrompt = FlashcardGenerationEngine.buildRegenerateUserPrompt(
                     sourceParagraph = targetCard.sourceText,
-                    previousQuestion = targetCard.front
+                    previousQuestion = targetCard.front,
+                    cardType = targetType
                 )
 
                 val responseBuilder = StringBuilder()
                 llmManager.generateFlashcardsStream(
                     systemInstruction = systemInstruction,
                     userPrompt = userPrompt,
-                    maxOutputTokens = 160
+                    maxOutputTokens = FlashcardGenerationEngine.recommendedMaxOutputTokens(
+                        FlashcardGenerationEngine.GenerationDensity.CONCISE,
+                        targetType
+                    )
                 ).collect { status ->
                     if (status is LocalLLMManager.InferenceStatus.Token) {
                         responseBuilder.append(status.text)
@@ -557,7 +575,8 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                 val replacement = FlashcardGenerationEngine.parseFlashcardsForChunk(
                     rawOutput = responseBuilder.toString(),
                     sourceParagraph = targetCard.sourceText,
-                    allowClozeComplement = false
+                    allowClozeComplement = false,
+                    cardType = targetType
                 ).firstOrNull()
 
                 if (replacement != null) {

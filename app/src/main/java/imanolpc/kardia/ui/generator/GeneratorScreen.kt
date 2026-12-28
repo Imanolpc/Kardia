@@ -316,9 +316,9 @@ fun ModelDownloadLayout(
                     ) {
                         Text(
                             text = targetModel.formattedSize,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             maxLines = 1,
                             softWrap = false
@@ -349,10 +349,16 @@ fun ModelDownloadLayout(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        TextButton(onClick = onOpenSettings) {
+        TextButton(
+            onClick = onOpenSettings,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+        ) {
             Icon(imageVector = Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Ver todos los modelos disponibles / Importar archivo")
+            Text(
+                text = "Ver todos los modelos disponibles / Importar archivo",
+                fontWeight = FontWeight.Bold
+            )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -583,8 +589,8 @@ fun IdleGeneratorLayout(
                         }
                         Text(
                             text = "Cambiar ⚙️",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -631,8 +637,9 @@ fun IdleGeneratorLayout(
                     },
                     enabled = !isParsing,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) {
                     if (isParsing) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -644,7 +651,11 @@ fun IdleGeneratorLayout(
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Archivo", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        text = "Archivo",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
                 }
 
                 OutlinedButton(
@@ -669,8 +680,9 @@ fun IdleGeneratorLayout(
                     },
                     enabled = !isParsing,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CameraAlt,
@@ -678,15 +690,20 @@ fun IdleGeneratorLayout(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Cámara", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        text = "Cámara",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
                 }
 
                 OutlinedButton(
                     onClick = { galleryLauncher.launch("image/*") },
                     enabled = !isParsing,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Image,
@@ -694,7 +711,11 @@ fun IdleGeneratorLayout(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Imagen", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        text = "Imagen",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -712,8 +733,8 @@ fun IdleGeneratorLayout(
                     )
                     Text(
                         text = "Leyendo / OCR...",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -898,9 +919,9 @@ fun GeneratingLayout(
             ) {
                 Text(
                     text = state.subtaskDescription,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -949,9 +970,9 @@ fun GeneratingLayout(
                 ) {
                     Text(
                         text = "Vista previa en tiempo real",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
@@ -1074,9 +1095,10 @@ fun SuccessLayout(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
         ) {
-            Text("Generar otro mazo")
+            Text("Generar otro mazo", fontWeight = FontWeight.Bold)
         }
     }
 }

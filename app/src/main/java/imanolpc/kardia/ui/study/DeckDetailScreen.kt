@@ -117,11 +117,12 @@ fun DeckDetailScreen(
                             onStartExam(prioritized)
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                     ) {
                         Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Simulacro", maxLines = 1)
+                        Text("Simulacro", maxLines = 1, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -338,9 +339,8 @@ fun CardDetailItem(
             ) {
                 Text(
                     text = "A: ${card.back}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }

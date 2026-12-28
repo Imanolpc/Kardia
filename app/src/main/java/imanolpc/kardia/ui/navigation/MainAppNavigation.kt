@@ -144,7 +144,7 @@ fun MainAppNavigation(
                                     colors = NavigationBarItemDefaults.colors(
                                         indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }

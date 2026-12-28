@@ -226,9 +226,9 @@ fun StudySessionScreen(
                 if (studyMode == StudyMode.EXAM) {
                     Text(
                         text = "$correctCount / ${cards.size} aciertos ($pct%)",
-                        style = MaterialTheme.typography.titleLarge.copy(
+                        style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -421,8 +421,8 @@ fun StudySessionScreen(
                                     ) {
                                         Text(
                                             text = "${'A' + idx})",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = opt,
@@ -484,9 +484,9 @@ fun StudySessionScreen(
                                 ) {
                                     Text(
                                         text = "VERDADERO O FALSO",
-                                        style = MaterialTheme.typography.labelMedium.copy(
+                                        style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     )
                                     Spacer(modifier = Modifier.height(14.dp))
@@ -584,9 +584,9 @@ fun StudySessionScreen(
                                 ) {
                                     Text(
                                         text = if (cardType == CardType.CLOZE) "COMPLETA EL HUECO" else "RESPONDE POR ESCRITO",
-                                        style = MaterialTheme.typography.labelMedium.copy(
+                                        style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -642,9 +642,10 @@ fun StudySessionScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(50.dp),
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                                     ) {
-                                        Text("Era correcta", maxLines = 1)
+                                        Text("Era correcta", maxLines = 1, fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 Button(
@@ -714,9 +715,9 @@ fun StudySessionScreen(
                                     ) {
                                         Text(
                                             text = if (cardType == CardType.CLOZE) "COMPLETA EL HUECO" else "PREGUNTA",
-                                            style = MaterialTheme.typography.labelMedium.copy(
+                                            style = MaterialTheme.typography.titleSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                         )
                                         Spacer(modifier = Modifier.height(16.dp))
@@ -763,29 +764,31 @@ fun StudySessionScreen(
                                         Spacer(modifier = Modifier.height(16.dp))
                                         if (cardType == CardType.CLOZE && currentCard.front.contains("_______")) {
                                             val parts = currentCard.front.split("_______", limit = 2)
-                                            val primaryColor = MaterialTheme.colorScheme.primary
+                                            val highlightText = MaterialTheme.colorScheme.onSurface
+                                            val highlightBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
                                             Text(
                                                 text = buildAnnotatedString {
                                                     append(parts.getOrElse(0) { "" })
                                                     withStyle(
                                                         SpanStyle(
-                                                            color = primaryColor,
-                                                            fontWeight = FontWeight.ExtraBold
+                                                            color = highlightText,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            background = highlightBg
                                                         )
                                                     ) {
                                                         append(currentCard.back)
                                                     }
                                                     append(parts.getOrElse(1) { "" })
                                                 },
-                                                style = MaterialTheme.typography.titleLarge,
+                                                style = MaterialTheme.typography.headlineSmall,
                                                 textAlign = TextAlign.Center
                                             )
                                         } else {
                                             Text(
                                                 text = currentCard.back,
-                                                style = MaterialTheme.typography.headlineSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                style = MaterialTheme.typography.headlineMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 ),
                                                 textAlign = TextAlign.Center
                                             )
@@ -977,7 +980,10 @@ private fun CollapsibleSourceContext(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth()
     ) {
-        TextButton(onClick = onToggle) {
+        TextButton(
+            onClick = onToggle,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+        ) {
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
@@ -986,7 +992,7 @@ private fun CollapsibleSourceContext(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = if (expanded) "Ocultar origen" else "Ver origen del texto",
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
         if (expanded) {

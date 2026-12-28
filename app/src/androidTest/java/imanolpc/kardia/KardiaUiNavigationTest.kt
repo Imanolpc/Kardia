@@ -143,7 +143,7 @@ class KardiaUiNavigationTest {
 
             composeRule.onAllNodesWithText(TEST_DECK_NAME).onFirst().performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodesWithText("Estudiar").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Simulacro").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithText("Estudiar").performClick()
 

@@ -31,10 +31,16 @@ private val DarkColorScheme = darkColorScheme(
     secondary = TealSecondary,
     background = BackgroundDark,
     surface = SurfaceDark,
+    surfaceVariant = Color(0xFF273449),
+    primaryContainer = Color(0xFF312E81),
+    secondaryContainer = Color(0xFF1E3A5F),
     onPrimary = Color.White,
     onSecondary = Color.White,
-    onBackground = TextPrimaryDark,
-    onSurface = TextPrimaryDark
+    onPrimaryContainer = Color.White,
+    onSecondaryContainer = Color.White,
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFCBD5E1)
 )
 
 private val LightColorScheme = lightColorScheme(

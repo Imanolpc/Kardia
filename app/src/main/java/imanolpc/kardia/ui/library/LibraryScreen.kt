@@ -564,9 +564,10 @@ fun DeckCardItem(
                 OutlinedButton(
                     onClick = onClick,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) {
-                    Text("Ver tarjetas")
+                    Text("Ver tarjetas", fontWeight = FontWeight.Bold)
                 }
 
                 Button(

@@ -97,9 +97,9 @@ fun FlashcardDraftEditorScreen(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
                         text = "Filtro de Control de Calidad (${editableDrafts.size} tarjetas)",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -151,9 +151,9 @@ fun FlashcardDraftEditorScreen(
                                 ) {
                                     Text(
                                         text = "Tarjeta #${index + 1}",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
@@ -332,11 +332,12 @@ fun FlashcardDraftEditorScreen(
                             onClick = { onSaveToCollection(editableDrafts) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
-                            enabled = editableDrafts.isNotEmpty()
+                            enabled = editableDrafts.isNotEmpty(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Exportar .apkg", maxLines = 1)
+                            Text("Exportar .apkg", maxLines = 1, fontWeight = FontWeight.Bold)
                         }
 
                         if (isAnkiDroidAvailable) {
@@ -344,11 +345,12 @@ fun FlashcardDraftEditorScreen(
                                 onClick = { onImportToAnkiDroid(editableDrafts) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
-                                enabled = editableDrafts.isNotEmpty()
+                                enabled = editableDrafts.isNotEmpty(),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                             ) {
                                 Icon(Icons.Default.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("AnkiDroid", maxLines = 1)
+                                Text("AnkiDroid", maxLines = 1, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
